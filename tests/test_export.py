@@ -76,3 +76,23 @@ def test_city_index_lists_only_cities_with_data(tmp_path):
     (atl.paths.export_dir / "meta.json").write_text("{}", encoding="utf-8")
     path = write_city_index((nyc, atl), tmp_path / "out")
     assert [c["id"] for c in json.loads(path.read_text(encoding="utf-8"))] == ["atlanta"]
+
+
+def test_gold_only_rebuilds_latest_run_and_keeps_failed_list(tmp_path):
+    from config import load_config
+    from pipeline import gold_only
+
+    city = _city(tmp_path, "nyc")
+    city.paths.stores_csv.write_text(
+        "store_code,street,city,zip,latitude,longitude,borough\n"
+        "A,1 Main,Bronx,10001,40.7,-73.9,Bronx\n", encoding="utf-8")
+    write_silver(prices([(D1, "A", "T", "2.00")]), city.paths.silver_dir, D1)
+    write_silver(prices([(D2, "A", "T", "2.50")]), city.paths.silver_dir, D2)
+    city.paths.export_dir.mkdir(parents=True)
+    (city.paths.export_dir / "meta.json").write_text(
+        json.dumps({"run_date": D2.isoformat(), "failed_stores": ["Q"]}), encoding="utf-8")
+
+    assert gold_only(load_config(), city, None) == 0
+    meta = json.loads((city.paths.export_dir / "meta.json").read_text(encoding="utf-8"))
+    assert meta["run_date"] == "2026-11-28" and meta["previous_run_date"] == "2026-11-21"
+    assert meta["failed_stores"] == ["Q"]

@@ -131,6 +131,7 @@ Other options:
 ```bash
 python src/pipeline.py --city atlanta                # just one city (repeatable)
 python src/pipeline.py --skip-scrape                 # rebuild from raw files already on disk
+python src/pipeline.py --gold-only                   # rebuild site data from saved history (after a basket/SQL change)
 python src/pipeline.py --date 2026-11-28 --replace   # redo a week that already ran
 ```
 

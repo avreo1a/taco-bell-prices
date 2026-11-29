@@ -4,15 +4,19 @@
   python src/pipeline.py --city atlanta      # just one city
   python src/pipeline.py --limit 3           # smoke test: 3 stores, writes nothing but raw files
   python src/pipeline.py --skip-scrape       # rebuild from raw files already on disk
+  python src/pipeline.py --gold-only         # rebuild site data from saved history only
   python src/pipeline.py --date 2026-11-28 --replace   # redo a week that already ran
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
+
+import polars as pl
 
 from config import DEFAULT_CONFIG, City, Config, load_config
 from export.to_json import export_site_data, write_city_index
@@ -43,6 +47,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help="don't download; use raw files already in data/raw/<date>/")
     p.add_argument("--replace", action="store_true",
                    help="allow replacing this date's silver file if it already exists")
+    p.add_argument("--gold-only", action="store_true",
+                   help="no scraping: rebuild gold + site data from saved silver (latest run, "
+                        "or --date)")
     p.add_argument("--city", action="append", default=[],
                    help="only run this city id (repeatable; default: every city in config)")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
@@ -59,6 +66,44 @@ def write_step_summary(title: str, results: list[CheckResult], extra: list[str])
     lines += ["", *extra, ""]
     with open(path, "a", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+
+def publish(
+    cfg: Config, city: City, stores: pl.DataFrame, run_date: date | None, failed: dict[str, str]
+) -> dict[str, pl.DataFrame]:
+    """Build gold from all of a city's silver and export the site data."""
+    paths = city.paths
+    con = open_warehouse(paths.silver_dir, stores, paths.warehouse)
+    gold = build_gold(con, cfg.basket, run_date)
+    run_dates = [r[0] for r in con.execute(
+        "SELECT DISTINCT run_date FROM silver ORDER BY 1").fetchall()]
+    con.close()
+    for name, df in gold.items():
+        log.info("[%s] gold %-15s %6d rows", city.id, name, df.height)
+    written = export_site_data(gold, paths.export_dir, cfg.basket, run_dates, failed, city=city)
+    log.info("[%s] exported %d files to %s", city.id, len(written), paths.export_dir)
+    return gold
+
+
+def gold_only(cfg: Config, city: City, run_date: date | None) -> int:
+    """Rebuild gold + site data from saved silver; no downloads, raw files not needed.
+    For after a change to the basket or the gold SQL. The run's failed-store list is carried
+    over from the existing meta.json when that file is for the same run."""
+    dates = sorted(date.fromisoformat(d.name.removeprefix("run_date="))
+                   for d in city.paths.silver_dir.glob("run_date=*"))
+    run_date = run_date or (dates[-1] if dates else None)
+    if run_date not in dates:
+        log.error("[%s] no silver data for %s", city.id, run_date)
+        return 1
+    failed: dict[str, str] = {}
+    meta_path = city.paths.export_dir / "meta.json"
+    if meta_path.exists():
+        old = json.loads(meta_path.read_text(encoding="utf-8"))
+        if old.get("run_date") == run_date.isoformat():
+            failed = {c: "failed in the original run" for c in old.get("failed_stores", [])}
+    log.info("[%s] --gold-only: rebuilding %s from silver", city.id, run_date)
+    publish(cfg, city, load_stores(city.paths.stores_csv), run_date, failed)
+    return 0
 
 
 def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) -> int:
@@ -111,16 +156,7 @@ def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) 
         return 1
     log.info("[%s] wrote %s", city.id, path)
 
-    con = open_warehouse(paths.silver_dir, stores, paths.warehouse)
-    gold = build_gold(con, cfg.basket, run_date)
-    run_dates = [r[0] for r in con.execute(
-        "SELECT DISTINCT run_date FROM silver ORDER BY 1").fetchall()]
-    con.close()
-    for name, df in gold.items():
-        log.info("[%s] gold %-15s %6d rows", city.id, name, df.height)
-
-    written = export_site_data(gold, paths.export_dir, cfg.basket, run_dates, failed, city=city)
-    log.info("[%s] exported %d files to %s", city.id, len(written), paths.export_dir)
+    gold = publish(cfg, city, stores, run_date, failed)
 
     bt = gold["basket_totals"]
     cheapest = bt.filter(bt["basket_rank"] == 1).row(0, named=True) if bt.height else None
@@ -142,7 +178,10 @@ def main(argv: list[str] | None = None) -> int:
     cities = [cfg.city(c) for c in args.city] if args.city else list(cfg.cities)
 
     # One city failing its checks must not stop the others; the run still fails at the end.
-    codes = {c.id: run_city(cfg, c, run_date, args) for c in cities}
+    if args.gold_only:
+        codes = {c.id: gold_only(cfg, c, args.date) for c in cities}
+    else:
+        codes = {c.id: run_city(cfg, c, run_date, args) for c in cities}
     if not args.limit:
         path = write_city_index(cfg.cities, cfg.export_root)
         log.info("wrote %s", path)
