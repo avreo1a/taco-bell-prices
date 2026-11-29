@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taco Bell Prices</title>
+  <meta name="description" content="Weekly menu prices at every Taco Bell in New York City and metro Atlanta. Same Crunchwrap, different neighborhood, different price.">
+  <meta name="theme-color" content="#0b0a0d">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+        integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
+        crossorigin="anonymous" referrerpolicy="no-referrer">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="wrap masthead">
+    <span class="brand"><span id="brand-city">NYC</span> Taco Bell Prices</span>
+    <nav class="city-tabs" id="city-tabs" aria-label="City"></nav>
+    <span class="leader" aria-hidden="true"></span>
+    <span id="run-info" class="run-info"></span>
+  </header>
+
+  <main>
+    <section class="wrap board" aria-labelledby="headline">
+      <h1 id="headline" class="headline">
+        <span class="line"><span class="price cheap" id="h-lo">$0.00</span> <span id="h-lo-where">&nbsp;</span></span>
+        <span class="line"><span class="price pricey" id="h-hi">$0.00</span> <span id="h-hi-where">&nbsp;</span></span>
+      </h1>
+      <p id="quip" class="quip">Warming up the fryer…</p>
+      <p id="status" class="sr-only" aria-live="polite"></p>
+
+      <div class="receipts">
+        <article class="receipt-wrap left" aria-label="Cheapest store receipt">
+          <div class="paper torn" id="r-lo"></div>
+        </article>
+        <article class="receipt-wrap right" aria-label="Priciest store receipt">
+          <div class="paper torn" id="r-hi"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap speaker" aria-label="Choose an item and an area">
+      <div class="speaker-box">
+        <span class="speaker-label">Order something else</span>
+        <label class="item-pick">
+          <span class="sr-only">Item</span>
+          <select id="measure"></select>
+        </label>
+        <div class="boro-tabs" role="group" aria-label="Area" id="boro-tabs"></div>
+      </div>
+      <p id="basket-note" class="note"></p>
+    </section>
+
+    <section class="wrap atlas" aria-label="Map and full price list">
+      <div class="map-col">
+        <div id="map" role="region" aria-label="Map of stores, dots sized and colored by price"></div>
+        <div id="legend" class="legend"></div>
+      </div>
+      <div class="receipt-wrap list-wrap">
+        <div class="paper torn list-paper">
+          <div class="list-head">
+            <div class="r-center r-bold">Itemized</div>
+            <div class="r-center" id="list-title"></div>
+          </div>
+          <div class="list-scroll" tabindex="0" aria-label="All stores, scrollable">
+            <table id="store-table">
+              <thead>
+                <tr>
+                  <th data-key="rank" class="num" aria-sort="ascending"><button type="button">#</button></th>
+                  <th data-key="street"><button type="button">Store</button></th>
+                  <th data-key="borough"><button type="button" class="area-head">Boro</button></th>
+                  <th data-key="value" class="num"><button type="button">$</button></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="list-foot" id="list-foot"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap fine-print">
+      <div>
+        <h2 class="slip-title"><span>Daily summary</span><span class="leader" aria-hidden="true"></span></h2>
+        <p class="slip-sub" id="spread-title"></p>
+        <table id="spread-table" class="slip">
+          <thead><tr><th class="area-head">Boro</th><th class="num">Low</th><th class="num">High</th><th class="num">Spread</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div>
+        <h2 class="slip-title"><span>Changed since last week</span><span class="leader" aria-hidden="true"></span></h2>
+        <div id="changes"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap colophon">
+    <p class="come-again"><span class="leader" aria-hidden="true"></span><span>Thank you · Come again</span><span class="leader" aria-hidden="true"></span></p>
+    <p>Regular menu prices from tacobell.com's public menu data, one request per store per week.
+      Happier Hour discounts excluded. Not affiliated with Taco Bell.
+      <a href="https://github.com/avreo1a/taco-bell-prices">Source and method on GitHub</a>.</p>
+  </footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+          integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
+          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="app.js"></script>
+</body>
+</html>

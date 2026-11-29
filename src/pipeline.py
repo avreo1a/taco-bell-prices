@@ -1,0 +1,156 @@
+"""Run the whole weekly pipeline: scrape -> silver -> quality -> gold -> export, per city.
+
+  python src/pipeline.py                     # normal weekly run for today (UTC), every city
+  python src/pipeline.py --city atlanta      # just one city
+  python src/pipeline.py --limit 3           # smoke test: 3 stores, writes nothing but raw files
+  python src/pipeline.py --skip-scrape       # rebuild from raw files already on disk
+  python src/pipeline.py --date 2026-11-28 --replace   # redo a week that already ran
+"""
+
+import argparse
+import logging
+import os
+import sys
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from config import DEFAULT_CONFIG, City, Config, load_config
+from export.to_json import export_site_data, write_city_index
+from ingest.client import MenuClient
+from ingest.scrape import load_stores, raw_path, scrape_all
+from quality.checks import CheckResult, DataQualityError, run_checks
+from transform.gold import build_gold
+from transform.silver import (
+    SilverExistsError,
+    build_silver,
+    open_warehouse,
+    previous_run,
+    read_history,
+    write_silver,
+)
+
+log = logging.getLogger("pipeline")
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    p.add_argument("--date", type=date.fromisoformat, default=None,
+                   help="run date, YYYY-MM-DD (default: today in UTC)")
+    p.add_argument("--limit", type=int, default=0,
+                   help="only scrape the first N stores per city; skips writing silver/gold/site "
+                        "data")
+    p.add_argument("--skip-scrape", action="store_true",
+                   help="don't download; use raw files already in data/raw/<date>/")
+    p.add_argument("--replace", action="store_true",
+                   help="allow replacing this date's silver file if it already exists")
+    p.add_argument("--city", action="append", default=[],
+                   help="only run this city id (repeatable; default: every city in config)")
+    p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    return p.parse_args(argv)
+
+
+def write_step_summary(title: str, results: list[CheckResult], extra: list[str]) -> None:
+    """Show a short report on the GitHub Actions run page."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not path:
+        return
+    lines = [f"## {title}", "", "| Check | Result | Detail |", "|---|---|---|"]
+    lines += [f"| {r.name} | {'✅' if r.passed else '❌'} | {r.detail} |" for r in results]
+    lines += ["", *extra, ""]
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+
+def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) -> int:
+    """scrape -> silver -> quality -> gold -> export for one city. Returns an exit code."""
+    paths = city.paths
+    title = f"{city.name} Taco Bell prices: {run_date}"
+    stores = load_stores(paths.stores_csv)
+    if args.limit:
+        stores = stores.head(args.limit)
+    codes = stores["store_code"].to_list()
+    log.info("[%s] run %s: %d stores", city.id, run_date, len(codes))
+
+    # 1. Bronze
+    failed: dict[str, str] = {}
+    if not args.skip_scrape:
+        result = scrape_all(codes, run_date, paths.raw_dir, MenuClient(cfg.scrape))
+        failed.update(result.failed)
+        log.info("[%s] scrape done: %d new, %d already on disk, %d failed", city.id,
+                 len(result.succeeded), len(result.skipped), len(result.failed))
+    for code in codes:
+        if code not in failed and not raw_path(paths.raw_dir, run_date, code).exists():
+            failed[code] = "no raw file"
+
+    # 2. Silver (in memory until the checks pass)
+    build = build_silver(paths.raw_dir, run_date, codes)
+    failed.update(build.parse_failed)
+    prices = build.prices
+    log.info("[%s] parsed %d price rows from %d stores", city.id, prices.height,
+             prices["store_code"].n_unique())
+
+    # 3. Quality
+    previous = previous_run(read_history(paths.silver_dir), run_date)
+    try:
+        results = run_checks(prices, previous, codes, failed, cfg.quality)
+    except DataQualityError as e:
+        write_step_summary(title, [*e.failures], ["**Run failed data quality checks.**"])
+        log.error("[%s] %s", city.id, e)
+        return 1
+
+    if args.limit:
+        log.info("[%s] --limit run: checks passed; not writing silver, gold, or site data",
+                 city.id)
+        return 0
+
+    # 4. Write silver, build gold, export
+    try:
+        path = write_silver(prices, paths.silver_dir, run_date, replace=args.replace)
+    except SilverExistsError as e:
+        log.error("[%s] %s", city.id, e)
+        return 1
+    log.info("[%s] wrote %s", city.id, path)
+
+    con = open_warehouse(paths.silver_dir, stores, paths.warehouse)
+    gold = build_gold(con, cfg.basket, run_date)
+    run_dates = [r[0] for r in con.execute(
+        "SELECT DISTINCT run_date FROM silver ORDER BY 1").fetchall()]
+    con.close()
+    for name, df in gold.items():
+        log.info("[%s] gold %-15s %6d rows", city.id, name, df.height)
+
+    written = export_site_data(gold, paths.export_dir, cfg.basket, run_dates, failed, city=city)
+    log.info("[%s] exported %d files to %s", city.id, len(written), paths.export_dir)
+
+    bt = gold["basket_totals"]
+    cheapest = bt.filter(bt["basket_rank"] == 1).row(0, named=True) if bt.height else None
+    summary = [f"- {prices.height:,} prices from {prices['store_code'].n_unique()} stores",
+               f"- {gold['price_changes'].height} price changes since last run"]
+    if cheapest:
+        summary.append(f"- Cheapest basket: **${cheapest['basket_total']}** at "
+                       f"{cheapest['street']} ({cheapest['borough']})")
+    write_step_summary(title, results, summary)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(message)s",
+                        datefmt="%H:%M:%S")
+    cfg = load_config(args.config)
+    run_date = args.date or datetime.now(UTC).date()
+    cities = [cfg.city(c) for c in args.city] if args.city else list(cfg.cities)
+
+    # One city failing its checks must not stop the others; the run still fails at the end.
+    codes = {c.id: run_city(cfg, c, run_date, args) for c in cities}
+    if not args.limit:
+        path = write_city_index(cfg.cities, cfg.export_root)
+        log.info("wrote %s", path)
+    bad = [c for c, rc in codes.items() if rc]
+    if bad:
+        log.error("failed: %s", ", ".join(bad))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

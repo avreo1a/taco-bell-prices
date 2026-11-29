@@ -1,0 +1,127 @@
+"""Load config.yaml into typed settings."""
+
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = REPO_ROOT / "config.yaml"
+
+
+@dataclass(frozen=True)
+class Paths:
+    """Where one city's files live."""
+    stores_csv: Path
+    raw_dir: Path      # shared by every city: store codes are unique across the chain
+    silver_dir: Path
+    warehouse: Path
+    export_dir: Path
+
+
+@dataclass(frozen=True)
+class City:
+    id: str          # short slug used in paths: "nyc", "atlanta"
+    name: str        # "New York City"
+    short: str       # "NYC"
+    area: str        # what the stores CSV's `borough` column means here: "Borough", "County"
+    paths: Paths
+
+
+@dataclass(frozen=True)
+class ScrapeConfig:
+    url: str
+    referer: str
+    user_agent: str
+    delay_seconds: tuple[float, float]
+    timeout_seconds: float
+    max_attempts: int
+    backoff_seconds: float
+
+
+@dataclass(frozen=True)
+class QualityConfig:
+    max_failed_fraction: float
+    min_price_exclusive: Decimal
+    max_price: Decimal
+    item_count_tolerance: float
+    free_item_ids: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class BasketItem:
+    item_id: str
+    label: str
+
+
+@dataclass(frozen=True)
+class Config:
+    cities: tuple[City, ...]
+    scrape: ScrapeConfig
+    quality: QualityConfig
+    basket: tuple[BasketItem, ...]
+    export_root: Path  # docs/data; each city writes to a subfolder, plus cities.json here
+
+    def city(self, city_id: str) -> City:
+        for c in self.cities:
+            if c.id == city_id:
+                return c
+        raise KeyError(f"unknown city {city_id!r}; known: {[c.id for c in self.cities]}")
+
+
+def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+    p = raw["paths"]
+    raw_dir, silver_root = root / p["raw_dir"], root / p["silver_dir"]
+    warehouse_dir, export_root = root / p["warehouse_dir"], root / p["export_dir"]
+    cities = tuple(
+        City(
+            id=c["id"], name=c["name"], short=c["short"], area=c["area"],
+            paths=Paths(
+                stores_csv=root / c["stores_csv"],
+                raw_dir=raw_dir,
+                silver_dir=silver_root / c["id"],
+                warehouse=warehouse_dir / f"warehouse_{c['id']}.duckdb",
+                export_dir=export_root / c["id"],
+            ),
+        )
+        for c in raw["cities"]
+    )
+    if not cities:
+        raise ValueError("cities must list at least one city")
+    if len({c.id for c in cities}) != len(cities):
+        raise ValueError("cities has a duplicate id")
+
+    s = raw["scrape"]
+    lo, hi = s["delay_seconds"]
+    if not 0 <= lo <= hi:
+        raise ValueError("scrape.delay_seconds must be [min, max] with 0 <= min <= max")
+    scrape = ScrapeConfig(
+        url=s["url"],
+        referer=s["referer"],
+        user_agent=" ".join(s["user_agent"].split()),
+        delay_seconds=(float(lo), float(hi)),
+        timeout_seconds=float(s["timeout_seconds"]),
+        max_attempts=int(s["max_attempts"]),
+        backoff_seconds=float(s["backoff_seconds"]),
+    )
+
+    q = raw["quality"]
+    quality = QualityConfig(
+        max_failed_fraction=float(q["max_failed_fraction"]),
+        min_price_exclusive=Decimal(str(q["min_price_exclusive"])),
+        max_price=Decimal(str(q["max_price"])),
+        item_count_tolerance=float(q["item_count_tolerance"]),
+        free_item_ids=frozenset(str(i) for i in q.get("free_item_ids") or []),
+    )
+
+    basket = tuple(BasketItem(str(b["item_id"]), b["label"]) for b in raw["basket"])
+    if not basket:
+        raise ValueError("basket must list at least one item")
+    if len({b.item_id for b in basket}) != len(basket):
+        raise ValueError("basket has a duplicate item_id")
+
+    return Config(cities=cities, scrape=scrape, quality=quality, basket=basket,
+                  export_root=export_root)

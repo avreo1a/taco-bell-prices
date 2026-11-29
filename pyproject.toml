@@ -1,0 +1,17 @@
+# Dependencies are pinned in requirements.txt / requirements-dev.txt.
+[project]
+name = "taco-bell-prices"
+version = "0.1.0"
+description = "Weekly Taco Bell menu price tracker for every location in NYC and metro Atlanta"
+requires-python = ">=3.15"
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

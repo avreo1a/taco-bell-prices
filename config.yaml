@@ -1,0 +1,63 @@
+# All settings for the pipeline live here. Paths are relative to the repo root.
+
+# Each city is tracked on its own: its own store list, history, gold tables, and site data.
+# Stores are only ranked against other stores in the same city.
+# `area` names the column the site groups stores by (stores CSV column `borough`).
+cities:
+  - id: nyc
+    name: New York City
+    short: NYC
+    area: Borough
+    stores_csv: data/stores/nyc_stores.csv
+  - id: atlanta
+    name: Atlanta
+    short: ATL
+    area: County        # Fulton, DeKalb, Cobb, Gwinnett, Clayton (scripts/build_stores.py)
+    stores_csv: data/stores/atlanta_stores.csv
+
+paths:
+  raw_dir: data/raw            # bronze: data/raw/YYYY-MM-DD/{store_code}.json.gz (not in git)
+  silver_dir: data/silver      # silver: data/silver/{city}/run_date=YYYY-MM-DD/prices.parquet (in git)
+  warehouse_dir: data          # local DuckDB per city: data/warehouse_{city}.duckdb (not in git)
+  export_dir: docs/data        # gold JSON for the website: docs/data/{city}/*.json
+
+scrape:
+  url: https://www.tacobell.com/tacobellwebservices/v4/tacobell/products/menu/{store_code}
+  referer: https://www.tacobell.com/food?store={store_code}
+  user_agent: >-
+    taco-bell-prices/0.1 (weekly menu price tracker;
+    +https://github.com/avreo1a/taco-bell-prices)
+  delay_seconds: [1.0, 3.0]    # random pause between stores (min, max)
+  timeout_seconds: 30
+  max_attempts: 4              # 1 try + 3 retries
+  backoff_seconds: 2.0         # waits 2s, 4s, 8s (plus jitter) between retries
+
+quality:
+  max_failed_fraction: 0.10    # fail the run if more than 10% of stores failed
+  min_price_exclusive: 0.00    # prices must be > $0 ...
+  max_price: 40.00             # ... and <= $40
+  item_count_tolerance: 0.30   # each store's item count within 30% of last week
+  # Items that are legitimately $0.00 (free condiments). Any OTHER $0 item still fails the run.
+  # Red/Green Sauce are $0.99 at most stores but free at some, so they're allowed at $0 too.
+  free_item_ids:
+    - "22738"   # Green Sauce
+    - "22750"   # Red Sauce
+    - "22759"   # Fire Sauce Packet
+    - "22760"   # Hot Sauce Packet
+    - "22763"   # Mild Sauce Packet
+    - "22765"   # Diablo Sauce Packet
+    - "2633"    # Breakfast Salsa
+
+# The basket: matched by item_id (names carry ®/™ symbols and change).
+# To find an item_id, search a store's prices in docs/data/items.json.
+basket:
+  - item_id: "22362"
+    label: Crunchwrap Supreme
+  - item_id: "22850"
+    label: Chalupa Supreme
+  - item_id: "22813"
+    label: Cheesy Gordita Crunch
+  - item_id: "1027"
+    label: Large Baja Blast
+  - item_id: "27272"
+    label: Classic Luxe Box

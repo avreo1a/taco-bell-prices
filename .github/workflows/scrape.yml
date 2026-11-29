@@ -1,0 +1,79 @@
+name: Weekly scrape
+
+on:
+  schedule:
+    - cron: "17 14 * * 1"   # Mondays 14:17 UTC (off the hour, when Actions is less busy)
+  workflow_dispatch:
+    inputs:
+      replace:
+        description: "Replace today's data if the pipeline already ran today"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # commit data + create the raw-data release
+
+concurrency:
+  group: scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Test
+        run: pytest -q
+
+      - name: Set run date
+        run: echo "RUN_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: Run pipeline
+        env:
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          args=(--date "$RUN_DATE")
+          if [ "$REPLACE" = "true" ]; then args+=(--replace); fi
+          python src/pipeline.py "${args[@]}"
+
+      # Raw responses are too big for git, so they go on a release instead.
+      # Runs even if the pipeline failed, so the raw data is there to debug.
+      - name: Upload raw responses to release raw-${{ env.RUN_DATE }}
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dir="data/raw/$RUN_DATE"
+          shopt -s nullglob
+          files=("$dir"/*.json.gz)
+          if [ ${#files[@]} -eq 0 ]; then echo "No raw files to upload."; exit 0; fi
+          tag="raw-$RUN_DATE"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" \
+              --title "Raw menu responses $RUN_DATE" \
+              --notes "Bronze layer: one gzipped JSON menu response per store, fetched $RUN_DATE." \
+              --latest=false
+          fi
+          echo "Uploaded ${#files[@]} files to release $tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit new data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/silver docs/data
+          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
+          git commit -m "data: weekly prices $RUN_DATE"
+          git push

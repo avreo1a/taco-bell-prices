@@ -1,0 +1,217 @@
+# Taco Bell Prices: NYC and Atlanta
+
+Taco Bell prices aren't the same everywhere. A Crunchwrap Supreme in one part of the Bronx can
+cost more than the same Crunchwrap a few blocks away. This project collects the full menu price list from
+**every Taco Bell in New York City and metro Atlanta once a week**, keeps the history, and
+publishes a free static site that shows which stores are cheapest.
+
+| City | Stores | Grouped by |
+|---|---|---|
+| New York City | 83 | Borough: Bronx, Brooklyn, Manhattan, Queens, Staten Island |
+| Metro Atlanta | 73 | County: Fulton, DeKalb, Cobb, Gwinnett, Clayton (the five core counties) |
+
+Each city is tracked separately, and stores are only ranked against stores in the same city. The
+site has an NYC / ATL switch (`?city=atlanta` links straight to Atlanta).
+
+**Live site:** https://avreo1a.github.io/taco-bell-prices/
+
+- A weekly GitHub Actions job downloads each store's menu, checks the data, and commits the results.
+- Prices go through a **bronze → silver → gold** pipeline (raw JSON → clean history → summary tables).
+- The website is plain HTML/JS on GitHub Pages: a map, a sortable table, and an item picker.
+- Everything runs for free: public repo, standard Actions runner, GitHub Pages.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Actions["GitHub Actions (weekly cron)"]
+        S[stores CSVs<br/>NYC + Atlanta] --> I[ingest<br/>1 store at a time<br/>1–3s delay, retries]
+        I --> B[(bronze<br/>raw JSON.gz)]
+        B --> P[transform/parse<br/>JSON → rows]
+        P --> Q{quality checks}
+        Q -- fail --> X[run fails loudly<br/>nothing written]
+        Q -- pass --> SV[(silver<br/>Parquet per week)]
+        SV --> G[transform/gold<br/>DuckDB SQL]
+        G --> E[export<br/>docs/data/city/*.json]
+    end
+    API[tacobell.com<br/>menu API] --> I
+    B -. uploaded .-> R[GitHub Release<br/>raw-YYYY-MM-DD]
+    SV -. committed .-> Git[(git history)]
+    E -. committed .-> Pages[GitHub Pages site<br/>Leaflet map + table]
+```
+
+| Layer | What it holds | Where it lives |
+|---|---|---|
+| **Bronze** | Each store's menu response exactly as the server sent it, gzipped | `data/raw/YYYY-MM-DD/{store_code}.json.gz` locally; a **GitHub Release** `raw-YYYY-MM-DD` online |
+| **Silver** | One row per (run_date, store, item) with the regular price | `data/silver/{city}/run_date=YYYY-MM-DD/prices.parquet`, committed to git, never overwritten |
+| **Gold** | Summary tables, rebuilt every run from all of silver | `data/warehouse_{city}.duckdb` locally, and exported to `docs/data/{city}/*.json` |
+
+**Gold tables**
+
+| Table | Question it answers |
+|---|---|
+| `item_prices` | What does each item cost at each store, and where does that store rank (1 = cheapest)? |
+| `basket_totals` | What does the basket cost at each store? |
+| `price_changes` | Which prices changed since last week? |
+| `borough_spread` | Cheapest, priciest, and spread per borough (county in Atlanta), for every item and the basket |
+
+The **basket** is set in `config.yaml`: Crunchwrap Supreme, Chalupa Supreme, Cheesy Gordita
+Crunch, Large Baja Blast, and Classic Luxe Box. A store missing any basket item gets no total,
+so it isn't ranked as falsely cheap.
+
+## Data quality checks
+
+These run **before** anything is written to silver, separately for each city. If one city fails,
+the other city's data is still written, but the run is marked failed. If any check fails, the run fails and the
+GitHub Actions page shows which one failed and why.
+
+| Check | Rule |
+|---|---|
+| Store coverage | Every store returned a menu, or it's logged by name. Fails if more than 10% of a city's stores failed (more than 8 of 83 in NYC). |
+| Price range | Every price is above $0 and at most $40. Five known-free condiments (sauce packets, breakfast salsa) are allowed at $0. Any other $0 item fails the run. |
+| Item counts | Each store's item count is within 30% of its count last week. |
+| No duplicates | No repeated (run_date, store_code, item_id). |
+
+## Project layout
+
+```
+config.yaml              every setting: URLs, delays, quality limits, basket
+src/
+  config.py              loads config.yaml into typed settings
+  pipeline.py            runs everything in order; the entry point
+  ingest/client.py       HTTP: clear User-Agent, retries with backoff, polite pauses
+  ingest/scrape.py       loops over stores one at a time, saves bronze
+  transform/parse.py     raw menu JSON → silver rows
+  transform/silver.py    writes/reads weekly Parquet; opens DuckDB over it
+  transform/gold.py      the four gold tables, in DuckDB SQL
+  quality/checks.py      the four checks
+  export/to_json.py      gold → docs/data/{city}/*.json, plus docs/data/cities.json
+scripts/build_stores.py  builds a city's store list from locations.tacobell.com (run by hand)
+tests/                   pytest; saved real response in tests/fixtures/, no network
+docs/                    the website (index.html, app.js, style.css, data/)
+.github/workflows/       scrape.yml (weekly), ci.yml (every push)
+```
+
+## Run it locally
+
+You need Python 3.15.
+
+```bash
+# 1. Set up (once)
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements-dev.txt
+
+# 2. Run the tests
+pytest
+ruff check src tests
+
+# 3. Quick check against 3 real stores per city (writes only raw files)
+python src/pipeline.py --limit 3
+
+# 4. Full run (~7 minutes: 156 stores, 1–3 seconds apart)
+python src/pipeline.py
+
+# 5. Look at the site
+python -m http.server -d docs 8000      # then open http://localhost:8000
+```
+
+Other options:
+
+```bash
+python src/pipeline.py --city atlanta                # just one city (repeatable)
+python src/pipeline.py --skip-scrape                 # rebuild from raw files already on disk
+python src/pipeline.py --date 2026-11-28 --replace   # redo a week that already ran
+```
+
+To explore the data yourself after a run:
+
+```bash
+python -c "import duckdb; con = duckdb.connect('data/warehouse_nyc.duckdb'); print(con.sql('SELECT * FROM basket_totals LIMIT 10'))"
+```
+
+## Setting it up on GitHub
+
+1. Push this repo to GitHub as a **public** repo named `taco-bell-prices`.
+2. **Settings → Pages**: Source = *Deploy from a branch*, Branch = `main`, folder = `/docs`.
+3. **Settings → Actions → General → Workflow permissions**: choose *Read and write permissions*
+   (the weekly job commits data and creates releases).
+4. **Actions → Weekly scrape → Run workflow** to do the first run now instead of waiting for Monday.
+
+If the site doesn't update after a weekly run, check **Actions → pages-build-deployment**. If it
+didn't start, re-save the Pages setting once. Some repos need that before pushes from the
+workflow trigger a Pages build.
+
+Note: GitHub pauses scheduled workflows in repos with no activity for 60 days. The weekly data
+commit counts as activity, so this only matters if runs keep failing for two months.
+
+## Design choices
+
+**Why DuckDB and Polars, not Spark?** Each run is about 15,000 rows (83 stores × ~176 items),
+and a year of history is under a million. That fits in memory on a laptop many times over.
+Spark would add a JVM, a cluster abstraction, and slow startup for no benefit. DuckDB runs
+SQL directly on Parquet files with no server. Polars handles the row-level work (parsing,
+checks) with a strict schema. The gold layer is plain SQL that would port to Spark SQL or a
+warehouse unchanged if the data ever got big.
+
+**Why GitHub Actions, not AWS Lambda?** The job runs once a week for a few minutes. Actions is
+free for public repos, keeps the schedule, logs, and code in one place, and can commit results
+straight back to the repo that hosts the site. Lambda would need an AWS account, IAM roles,
+somewhere to store data (S3), and a separate way to publish the site. That's more moving parts
+and possible cost for a job that runs 52 times a year. Lambda also caps a run at 15 minutes;
+Actions allows up to 6 hours.
+
+**Why Parquet files in git instead of a `.duckdb` database file?** A database file is one binary
+blob. Git would store a full new copy every week, and one corrupted write could lose all
+history. One small Parquet file per week (~100 KB) is append-only by design: a run only adds a
+new folder, and replacing a week needs an explicit `--replace`. DuckDB reads all the files as
+one table.
+
+**Why raw responses on Releases instead of git?** Each response is ~730 KB (45 KB gzipped), so
+83 stores is ~4 MB a week. That would bloat the repo forever. A weekly Release keeps every
+raw file downloadable, so silver can always be rebuilt from bronze, without making every clone
+bigger.
+
+**Other choices**
+
+- **Prices are exact decimals** (`DECIMAL(8,2)`), not floats, so $3.72 never becomes 3.7199999.
+- **Items are matched by ID, not name.** Names carry ®/™ symbols and get renamed; IDs don't.
+- **Each drink size is its own item.** The menu nests sizes under one drink, and the parser
+  splits them so "Large Baja Blast" is comparable across stores.
+- **Only regular prices are used.** Happier Hour discounts are ignored so results don't depend on
+  what time the job ran.
+- **Polite scraping**: one request at a time, a random 1–3 second pause between stores, retries
+  with growing waits (2s, 4s, 8s) on errors, and a User-Agent that names this project.
+  tacobell.com has no robots.txt rules for this endpoint.
+- **4 of the 87 NYC store pages have no store code** (usually stores that haven't opened yet), so
+  they're skipped with a warning rather than counted as failures.
+- **Atlanta means the five core counties**, not the city limits. Only 9 Taco Bells have an
+  Atlanta mailing address, which is too few to compare. Fulton, DeKalb, Cobb, Gwinnett, and
+  Clayton are the usual "metro core" and play the role boroughs do in NYC. Each store's county
+  comes from the U.S. Census geocoder, using the store's coordinates. It is stored in the
+  `borough` column so both cities share one schema.
+
+## Adding a city
+
+1. Build its store list: `python scripts/build_stores.py --state ga --counties Fulton DeKalb Cobb
+   Gwinnett Clayton --out data/stores/atlanta_stores.csv` (add `--cache <dir>` so a rerun doesn't
+   refetch pages).
+2. Add it under `cities:` in `config.yaml`, with an id, a name, a short label, and what its area
+   column means (`Borough`, `County`, ...).
+3. Optionally add a map center, area abbreviations, and neighborhood names to `CITIES` in
+   `docs/app.js`. Without them the site still works, with generic defaults.
+
+## Findings
+
+_To be filled in after a few weeks of data._
+
+- Cheapest basket in NYC / Atlanta:
+- Priciest basket in NYC / Atlanta:
+- Biggest price gap for a single item:
+- Borough / county with the widest spread:
+- How often prices change week to week:
+
+---
+
+Not affiliated with Taco Bell. Prices are from tacobell.com's public menu data and may differ
+in-store.

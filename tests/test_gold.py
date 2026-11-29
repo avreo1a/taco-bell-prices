@@ -1,0 +1,107 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from config import BasketItem
+from helpers import prices, stores
+from transform.gold import BASKET_ID, NoDataError, build_gold
+from transform.silver import open_warehouse, write_silver
+
+D1, D2 = date(2026, 11, 21), date(2026, 11, 28)
+BASKET = (BasketItem("T", "Taco"), BasketItem("D", "Drink"))
+STORES = stores([("A", "Bronx"), ("B", "Bronx"), ("C", "Queens"), ("Z", "Queens")])
+
+WEEK1 = [
+    (D1, "A", "T", "2.00"), (D1, "A", "D", "3.00"),
+    (D1, "B", "T", "2.50"), (D1, "B", "D", "3.00"),
+    (D1, "C", "T", "1.75"), (D1, "C", "D", "3.00"),
+]
+WEEK2 = [
+    (D2, "A", "T", "2.00"), (D2, "A", "D", "3.00"),   # A: total 5.00
+    (D2, "B", "T", "2.75"), (D2, "B", "D", "3.00"),   # B: taco +0.25, total 5.75
+    (D2, "C", "T", "1.75"), (D2, "C", "D", "3.25"),   # C: drink +0.25, total 5.00 (tie with A)
+    (D2, "Z", "T", "1.00"),                           # Z: new store, no drink
+]
+
+
+@pytest.fixture
+def gold(tmp_path):
+    write_silver(prices(WEEK1), tmp_path, D1)
+    write_silver(prices(WEEK2), tmp_path, D2)
+    return build_gold(open_warehouse(tmp_path, STORES), BASKET)
+
+
+def by(df, **keys):
+    for k, v in keys.items():
+        df = df.filter(df[k] == v)
+    return df.row(0, named=True)
+
+
+def test_item_prices_rank_cheapest_first_with_ties(gold):
+    ip = gold["item_prices"]
+    assert set(ip["run_date"].unique()) == {D2}
+    assert by(ip, item_id="T", store_code="Z")["price_rank"] == 1
+    assert by(ip, item_id="T", store_code="B")["price_rank"] == 4
+    assert by(ip, item_id="D", store_code="A")["price_rank"] == 1
+    assert by(ip, item_id="D", store_code="B")["price_rank"] == 1  # tie
+    assert by(ip, item_id="D", store_code="C")["price_rank"] == 3
+    assert by(ip, item_id="D", store_code="C")["stores_with_item"] == 3
+
+
+def test_basket_totals_and_ranks(gold):
+    bt = gold["basket_totals"]
+    assert by(bt, store_code="A")["basket_total"] == Decimal("5.00")
+    assert by(bt, store_code="B")["basket_total"] == Decimal("5.75")
+    assert by(bt, store_code="A")["basket_rank"] == 1
+    assert by(bt, store_code="C")["basket_rank"] == 1  # tie with A
+    assert by(bt, store_code="B")["basket_rank"] == 3
+
+
+def test_store_missing_a_basket_item_gets_no_total(gold):
+    z = by(gold["basket_totals"], store_code="Z")
+    assert z["basket_total"] is None and z["basket_rank"] is None
+    assert z["items_found"] == 1 and z["missing_items"] == ["Drink"]
+    assert gold["basket_totals"]["store_code"].to_list()[-1] == "Z"  # sorted last
+
+
+def test_price_changes_week_over_week(gold):
+    pc = gold["price_changes"]
+    assert sorted(zip(pc["store_code"], pc["item_id"], strict=True)) == [("B", "T"), ("C", "D")]
+    b = by(pc, store_code="B")
+    assert (b["old_price"], b["new_price"], b["change"]) == (
+        Decimal("2.50"), Decimal("2.75"), Decimal("0.25"))
+    assert b["pct_change"] == 10.0
+    assert b["previous_run_date"] == D1
+
+
+def test_first_run_has_no_price_changes(tmp_path):
+    write_silver(prices(WEEK1), tmp_path, D1)
+    g = build_gold(open_warehouse(tmp_path, STORES), BASKET)
+    assert g["price_changes"].is_empty()
+
+
+def test_borough_spread(gold):
+    bs = gold["borough_spread"]
+    taco_queens = by(bs, borough="Queens", item_id="T")
+    assert (taco_queens["min_price"], taco_queens["max_price"], taco_queens["spread"]) == (
+        Decimal("1.00"), Decimal("1.75"), Decimal("0.75"))
+    assert taco_queens["stores"] == 2
+    basket_bronx = by(bs, borough="Bronx", item_id=BASKET_ID)
+    assert (basket_bronx["min_price"], basket_bronx["max_price"]) == (
+        Decimal("5.00"), Decimal("5.75"))
+    basket_queens = by(bs, borough="Queens", item_id=BASKET_ID)
+    assert basket_queens["stores"] == 1  # Z has no complete basket
+
+
+def test_can_rebuild_gold_for_an_earlier_week(tmp_path):
+    write_silver(prices(WEEK1), tmp_path, D1)
+    write_silver(prices(WEEK2), tmp_path, D2)
+    g = build_gold(open_warehouse(tmp_path, STORES), BASKET, run_date=D1)
+    assert set(g["item_prices"]["run_date"].unique()) == {D1}
+    assert g["price_changes"].is_empty()
+
+
+def test_empty_silver_raises(tmp_path):
+    with pytest.raises(NoDataError):
+        build_gold(open_warehouse(tmp_path, STORES), BASKET)
