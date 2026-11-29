@@ -4,7 +4,11 @@ Run by hand when a city is added or its stores need refreshing. Not part of the 
 
   python scripts/build_stores.py --state GA \
       --counties Fulton DeKalb Cobb Gwinnett Clayton \
+      --include-cities Buford Duluth Doraville \
       --out data/stores/atlanta_stores.csv
+
+--include-cities keeps stores with that mailing city even if they're outside the counties
+(one Buford store is just over the line in Hall County).
 
 stores.csv has every store's address and coordinates but no county, so the U.S. Census
 geocoder turns each store's coordinates into a county (one request per store in the state,
@@ -51,9 +55,12 @@ def main() -> int:
                    help="nationwide store crawl (default: stores.csv)")
     p.add_argument("--state", required=True, help="two-letter state, e.g. GA")
     p.add_argument("--counties", nargs="+", required=True, help="county names to keep")
+    p.add_argument("--include-cities", nargs="*", default=[],
+                   help="also keep stores with these mailing cities, whatever their county")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     keep = {c.lower() for c in args.counties}
+    also = {c.lower() for c in args.include_cities}
 
     with args.crawl.open(encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
@@ -66,7 +73,7 @@ def main() -> int:
     kept = []
     for i, r in enumerate(usable, 1):
         r["borough"] = county_of(r["latitude"], r["longitude"])
-        if r["borough"].lower() in keep:
+        if r["borough"].lower() in keep or r["city"].lower() in also:
             kept.append(r)
         if i % 25 == 0:
             print(f"  {i}/{len(usable)} looked up, {len(kept)} kept", file=sys.stderr)

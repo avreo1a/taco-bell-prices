@@ -47,7 +47,7 @@ const CITIES = {
   },
   atlanta: {
     state: "GA", center: [33.80, -84.39], zoom: 10, tableHead: "Cnty",
-    areas: { Fulton: "FUL", DeKalb: "DEK", Cobb: "COB", Gwinnett: "GWN", Clayton: "CLA" },
+    areas: { Fulton: "FUL", DeKalb: "DEK", Cobb: "COB", Gwinnett: "GWN", Clayton: "CLA", Hall: "HAL" },
     hood: (s) => (s.city && s.city !== "Atlanta" ? s.city : ATL_HOOD[s.zip] ?? null),
   },
 };
@@ -113,6 +113,13 @@ function countTo(node, to, { prefix = "$" } = {}) {
     if (p < 1) node.dataset.raf = requestAnimationFrame(step);
   };
   node.dataset.raf = requestAnimationFrame(step);
+}
+
+/** What filled basket slot i at store s: the item itself, or a same-price stand-in. */
+function basketLine(s, b, i) {
+  const used = s.basket_item_ids?.[i] ?? b.item_id;
+  const name = used === b.item_id ? b.label : clean(data.itemsById[used]?.item_name ?? b.label);
+  return { name, p: priceAt(used, s.store_code) };
 }
 
 function priceAt(itemId, code) {
@@ -193,7 +200,7 @@ function quip(lo, hi, diff, n) {
   if (diff === 0) return [`Same price at all ${n} stores. Enjoy the rare peace.`];
   if (state.measure === BASKET) {
     const extra = data.meta.basket
-      .map((b) => ({ label: b.label, p: priceAt(b.item_id, lo.store_code) }))
+      .map((b, i) => ({ label: basketLine(lo, b, i).name, p: basketLine(lo, b, i).p }))
       .filter((x) => x.p != null && x.p <= diff)
       .sort((a, b) => b.p - a.p)[0];
     const tail = extra
@@ -208,7 +215,7 @@ function quip(lo, hi, diff, n) {
 
 function receipt(box, s, kind, scope) {
   const lines = state.measure === BASKET
-    ? data.meta.basket.map((b) => ({ name: b.label, p: priceAt(b.item_id, s.store_code) }))
+    ? data.meta.basket.map((b, i) => basketLine(s, b, i))
     : [{ name: measureLabel(), p: s.value }];
   const date = new Date(`${data.meta.run_date}T12:00:00`);
   const total = el("span", { class: "amt", "data-val": box.querySelector(".r-total .amt")?.dataset.val ?? 0 });
@@ -267,6 +274,8 @@ function renderNote(rows) {
   let text;
   if (state.measure === BASKET) {
     text = `Basket: ${data.meta.basket.map((b) => b.label).join(" + ")}.`;
+    const swaps = data.meta.basket.filter((b) => b.alternates?.length).map((b) => b.label);
+    if (swaps.length) text += ` Where a store doesn't sell the ${swaps.join(" or ")}, a same-price stand-in is used.`;
     if (have < rows.length) text += ` ${rows.length - have} store(s) are missing an item, so they get no total.`;
   } else {
     text = `Sold at ${have} of ${rows.length} stores${state.borough ? ` in ${state.borough}` : ""}.`;

@@ -77,7 +77,8 @@ def export_site_data(
         "run_dates": [d.isoformat() for d in sorted(run_dates)],
         "store_count": bt.height,
         "item_count": ip["item_id"].n_unique(),
-        "basket": [{"item_id": b.item_id, "label": b.label} for b in basket],
+        "basket": [{"item_id": b.item_id, "label": b.label, "alternates": list(b.alternates)}
+                   for b in basket],
         "failed_stores": sorted(failed_stores),
     }
 

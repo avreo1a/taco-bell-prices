@@ -3,7 +3,8 @@
 All tables describe the latest run (or `run_date` if given):
 
   item_prices      price of every item at every store, ranked across stores (1 = cheapest)
-  basket_totals    total of the configured basket per store, ranked
+  basket_totals    total of the configured basket per store, ranked. A slot is filled by its
+                   item, or else the first same-price alternate the store sells.
   price_changes    prices that changed since the previous run
   borough_spread   min / max / spread per borough for every item, plus the basket
 """
@@ -46,6 +47,11 @@ def build_gold(
     con.execute("CREATE OR REPLACE TABLE basket_items (item_id VARCHAR, label VARCHAR, pos INT)")
     con.executemany("INSERT INTO basket_items VALUES (?, ?, ?)",
                     [(b.item_id, b.label, i) for i, b in enumerate(basket)])
+    # every item that can fill a basket slot: the item itself (pref 0), then its alternates
+    con.execute("CREATE OR REPLACE TABLE basket_choices (pos INT, pref INT, item_id VARCHAR)")
+    con.executemany("INSERT INTO basket_choices VALUES (?, ?, ?)",
+                    [(i, pref, item_id) for i, b in enumerate(basket)
+                     for pref, item_id in enumerate(b.choices)])
 
     con.execute("""
     CREATE OR REPLACE TABLE item_prices AS
@@ -62,15 +68,26 @@ def build_gold(
 
     con.execute("""
     CREATE OR REPLACE TABLE basket_totals AS
-    WITH found AS (
+    WITH lines AS (
+        -- per store and basket slot: the most preferred choice the store sells
+        SELECT ip.store_code, bc.pos,
+               arg_min(ip.item_id, bc.pref) AS item_id,
+               arg_min(ip.price, bc.pref)   AS price
+        FROM item_prices ip
+        JOIN basket_choices bc USING (item_id)
+        GROUP BY ip.store_code, bc.pos
+    ),
+    found AS (
         SELECT st.store_code, st.street, st.city, st.borough, st.zip,
                st.latitude, st.longitude,
-               COUNT(ip.item_id) AS items_found,
-               SUM(ip.price)     AS found_total,
-               list(b.label ORDER BY b.pos) FILTER (WHERE ip.item_id IS NULL) AS missing_items
+               COUNT(l.item_id) AS items_found,
+               SUM(l.price)     AS found_total,
+               list(b.label ORDER BY b.pos) FILTER (WHERE l.item_id IS NULL) AS missing_items,
+               -- what filled each slot, in basket order (NULL = not sold)
+               list(l.item_id ORDER BY b.pos) AS basket_item_ids
         FROM stores st
         CROSS JOIN basket_items b
-        LEFT JOIN item_prices ip ON ip.store_code = st.store_code AND ip.item_id = b.item_id
+        LEFT JOIN lines l ON l.store_code = st.store_code AND l.pos = b.pos
         WHERE st.store_code IN (SELECT store_code FROM item_prices)
         GROUP BY ALL
     )
@@ -81,7 +98,8 @@ def build_gold(
         -- a store missing any basket item has no comparable total
         CASE WHEN items_found = (SELECT COUNT(*) FROM basket_items)
              THEN found_total END AS basket_total,
-        coalesce(missing_items, []) AS missing_items
+        coalesce(missing_items, []) AS missing_items,
+        basket_item_ids
     FROM found
     """)
     con.execute("""

@@ -53,6 +53,12 @@ class QualityConfig:
 class BasketItem:
     item_id: str
     label: str
+    # Same-price stand-ins, in order of preference, for stores that don't sell item_id.
+    alternates: tuple[str, ...] = ()
+
+    @property
+    def choices(self) -> tuple[str, ...]:
+        return (self.item_id, *self.alternates)
 
 
 @dataclass(frozen=True)
@@ -117,11 +123,16 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
         free_item_ids=frozenset(str(i) for i in q.get("free_item_ids") or []),
     )
 
-    basket = tuple(BasketItem(str(b["item_id"]), b["label"]) for b in raw["basket"])
+    basket = tuple(
+        BasketItem(str(b["item_id"]), b["label"],
+                   tuple(str(a) for a in b.get("alternates") or []))
+        for b in raw["basket"]
+    )
     if not basket:
         raise ValueError("basket must list at least one item")
-    if len({b.item_id for b in basket}) != len(basket):
-        raise ValueError("basket has a duplicate item_id")
+    every_id = [i for b in basket for i in b.choices]
+    if len(set(every_id)) != len(every_id):
+        raise ValueError("basket has a duplicate item_id (including alternates)")
 
     return Config(cities=cities, scrape=scrape, quality=quality, basket=basket,
                   export_root=export_root)

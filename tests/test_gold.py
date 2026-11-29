@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -105,3 +106,30 @@ def test_can_rebuild_gold_for_an_earlier_week(tmp_path):
 def test_empty_silver_raises(tmp_path):
     with pytest.raises(NoDataError):
         build_gold(open_warehouse(tmp_path, STORES), BASKET)
+
+
+def test_alternate_fills_a_slot_the_store_does_not_sell(tmp_path):
+    """A store without the drink is priced with a same-price stand-in, and says which one."""
+    basket = (BasketItem("T", "Taco"), BasketItem("D", "Drink", alternates=("D0", "D2")))
+    write_silver(prices([
+        (D1, "A", "T", "2.00"), (D1, "A", "D", "3.00"), (D1, "A", "D0", "3.00"),
+        (D1, "B", "T", "2.00"), (D1, "B", "D2", "3.10"), (D1, "B", "D0", "2.90"),
+        (D1, "C", "T", "2.00"),
+    ]), tmp_path, D1)
+    bt = build_gold(open_warehouse(tmp_path, STORES), basket)["basket_totals"]
+
+    a, b, c = by(bt, store_code="A"), by(bt, store_code="B"), by(bt, store_code="C")
+    assert a["basket_item_ids"] == ["T", "D"]              # the real item wins over alternates
+    assert b["basket_item_ids"] == ["T", "D0"]             # first alternate, in config order
+    assert b["basket_total"] == Decimal("4.90") and b["missing_items"] == []
+    assert c["basket_item_ids"] == ["T", None] and c["basket_total"] is None
+    assert c["missing_items"] == ["Drink"]
+
+
+def test_alternates_must_not_repeat(tmp_path):
+    from config import load_config
+    cfg = tmp_path / "c.yaml"
+    text = (Path(__file__).parent.parent / "config.yaml").read_text(encoding="utf-8")
+    cfg.write_text(text.replace('- "1110"', '- "22362"'), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate"):
+        load_config(cfg)

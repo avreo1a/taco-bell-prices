@@ -175,4 +175,5 @@ def test_real_atlanta_store_file_loads():
     df = load_stores(load_config().city("atlanta").paths.stores_csv)
     assert df.height > 30
     assert df["store_code"].str.len_chars().min() == 6
-    assert set(df["borough"].unique()) <= {"Fulton", "DeKalb", "Cobb", "Gwinnett", "Clayton"}
+    counties = {"Fulton", "DeKalb", "Cobb", "Gwinnett", "Clayton", "Hall"}
+    assert set(df["borough"].unique()) <= counties

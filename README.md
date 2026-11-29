@@ -8,7 +8,7 @@ publishes a free static site that shows which stores are cheapest.
 | City | Stores | Grouped by |
 |---|---|---|
 | New York City | 83 | Borough: Bronx, Brooklyn, Manhattan, Queens, Staten Island |
-| Metro Atlanta | 73 | County: Fulton, DeKalb, Cobb, Gwinnett, Clayton (the five core counties) |
+| Metro Atlanta | 74 | County: Fulton, DeKalb, Cobb, Gwinnett, Clayton (the five core counties), plus one Buford store in Hall |
 
 Each city is tracked separately, and stores are only ranked against stores in the same city. The
 site has an NYC / ATL switch (`?city=atlanta` links straight to Atlanta).
@@ -59,6 +59,16 @@ The **basket** is set in `config.yaml`: Crunchwrap Supreme, Chalupa Supreme, Che
 Crunch, Large Baja Blast, and Classic Luxe Box. A store missing any basket item gets no total,
 so it isn't ranked as falsely cheap.
 
+A basket item can list **alternates**: same-price stand-ins used only where a store doesn't sell
+the item. Only the drink has them. Large fountain drinks are one price per store: on 2026-11-28
+Large Pepsi, Mtn Dew, Baja Blast Zero Sugar, Sweet Tea and the rest matched Large Baja Blast at
+every store that sold both. About 1 in 9 stores don't sell regular Baja Blast, and one Atlanta
+store pours Coca-Cola, not Pepsi. Before this, those stores all dropped out of the ranking.
+The food items have no alternates. Their look-alikes (Doritos Cheesy Gordita Crunch, other Luxe
+Boxes) usually cost more, so a store that doesn't sell one still gets no total. Each store's
+`basket_item_ids` in `stores.json` records what filled each slot, and its receipt on the site
+names the stand-in.
+
 ## Data quality checks
 
 These run **before** anything is written to silver, separately for each city. If one city fails,
@@ -86,7 +96,7 @@ src/
   transform/gold.py      the four gold tables, in DuckDB SQL
   quality/checks.py      the four checks
   export/to_json.py      gold → docs/data/{city}/*.json, plus docs/data/cities.json
-scripts/build_stores.py  builds a city's store list from locations.tacobell.com (run by hand)
+scripts/build_stores.py  picks a city's stores out of stores.csv and adds counties (run by hand)
 tests/                   pytest; saved real response in tests/fixtures/, no network
 docs/                    the website (index.html, app.js, style.css, data/)
 .github/workflows/       scrape.yml (weekly), ci.yml (every push)
@@ -187,15 +197,18 @@ bigger.
   they're skipped with a warning rather than counted as failures.
 - **Atlanta means the five core counties**, not the city limits. Only 9 Taco Bells have an
   Atlanta mailing address, which is too few to compare. Fulton, DeKalb, Cobb, Gwinnett, and
-  Clayton are the usual "metro core" and play the role boroughs do in NYC. Each store's county
+  Clayton are the usual "metro core" and play the role boroughs do in NYC. Buford, Duluth, and
+  Doraville stores are always kept; one Buford store (2422 Hancock Dr) is just over the line in
+  Hall County, so Hall shows up as a sixth county with one store. Each store's county
   comes from the U.S. Census geocoder, using the store's coordinates. It is stored in the
   `borough` column so both cities share one schema.
 
 ## Adding a city
 
-1. Build its store list: `python scripts/build_stores.py --state ga --counties Fulton DeKalb Cobb
-   Gwinnett Clayton --out data/stores/atlanta_stores.csv` (add `--cache <dir>` so a rerun doesn't
-   refetch pages).
+1. Build its store list from the nationwide crawl in `stores.csv`:
+   `python scripts/build_stores.py --state GA --counties Fulton DeKalb Cobb Gwinnett Clayton
+   --include-cities Buford Duluth Doraville --out data/stores/atlanta_stores.csv`. It adds each
+   store's county from the Census geocoder and keeps the ones you asked for.
 2. Add it under `cities:` in `config.yaml`, with an id, a name, a short label, and what its area
    column means (`Borough`, `County`, ...).
 3. Optionally add a map center, area abbreviations, and neighborhood names to `CITIES` in

@@ -12,7 +12,7 @@ cities:
   - id: atlanta
     name: Atlanta
     short: ATL
-    area: County        # Fulton, DeKalb, Cobb, Gwinnett, Clayton (scripts/build_stores.py)
+    area: County        # 5 core counties + 1 Buford store in Hall (scripts/build_stores.py)
     stores_csv: data/stores/atlanta_stores.csv
 
 paths:
@@ -59,5 +59,24 @@ basket:
     label: Cheesy Gordita Crunch
   - item_id: "1027"
     label: Large Baja Blast
+    # Some stores don't sell Baja Blast (a few pour Coca-Cola, not Pepsi). Large fountain
+    # drinks are one price per store: on 2026-11-28 each of these matched Large Baja Blast
+    # at every store selling both (Coca-Cola ones: same price as each other at the Coke store).
+    # A store without Baja Blast is priced with the first of these it sells.
+    alternates:
+      - "1110"  # MTN DEW Baja Blast Zero Sugar - Large
+      - "1012"  # MTN DEW - Large
+      - "1002"  # Pepsi - Large
+      - "1153"  # Starry - Large
+      - "1007"  # Diet Pepsi - Large
+      - "1107"  # Pepsi Zero Sugar - Large
+      - "1147"  # MTN DEW Zero - Large
+      - "1062"  # Mug Root Beer - Large
+      - "1017"  # Dr Pepper - Large
+      - "1072"  # Cherry Pepsi - Large
+      - "1202"  # Lipton Sweet Tea - Large
+      - "1077"  # Lipton Unsweetened Iced Tea - Large
+      - "1129"  # Coca Cola - Large (Coca-Cola stores)
+      - "1135"  # Sprite - Large (Coca-Cola stores)
   - item_id: "27272"
     label: Classic Luxe Box

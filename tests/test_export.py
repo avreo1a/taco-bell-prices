@@ -25,7 +25,7 @@ def test_export_writes_site_files(tmp_path):
     assert meta["previous_run_date"] == "2026-11-21"
     assert meta["run_dates"] == ["2026-11-21", "2026-11-28"]
     assert meta["failed_stores"] == ["C"]
-    assert meta["basket"] == [{"item_id": "T", "label": "Taco"}]
+    assert meta["basket"] == [{"item_id": "T", "label": "Taco", "alternates": []}]
 
     st = json.loads((out / "stores.json").read_text(encoding="utf-8"))
     assert [(s["store_code"], s["basket_total"], s["basket_rank"]) for s in st] == [
