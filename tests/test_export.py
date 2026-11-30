@@ -96,3 +96,35 @@ def test_gold_only_rebuilds_latest_run_and_keeps_failed_list(tmp_path):
     meta = json.loads((city.paths.export_dir / "meta.json").read_text(encoding="utf-8"))
     assert meta["run_date"] == "2026-11-28" and meta["previous_run_date"] == "2026-11-21"
     assert meta["failed_stores"] == ["Q"]
+
+
+def test_export_operator_files(tmp_path):
+    import polars as pl
+
+    from reference.operators import OPERATOR_SCHEMA
+    silver, out = tmp_path / "silver", tmp_path / "out"
+    write_silver(prices([(D2, "A", "T", "2.25"), (D2, "B", "T", "3.00")]), silver, D2)
+    row = {"store_code": "A", "operator_entity": "X LLC", "operator_group": "X LLC",
+           "ownership_type": "franchise", "source": "t", "match_confidence": "exact"}
+    ops = pl.DataFrame([row], schema=OPERATOR_SCHEMA)
+    gold = build_gold(open_warehouse(silver, stores([("A", "Bronx"), ("B", "Bronx")]),
+                                     operators=ops), BASKET)
+    export_site_data(gold, out, BASKET, [D2], {})
+    meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    st = {s["store_code"]: s for s in json.loads((out / "stores.json").read_text(encoding="utf-8"))}
+    summary = json.loads((out / "operator_summary.json").read_text(encoding="utf-8"))
+    assert meta["has_operators"] is True
+    assert st["A"]["operator_group"] == "X LLC" and st["B"]["operator_group"] is None
+    assert {(r["dimension"], r["name"]) for r in summary} >= {("operator_group", "X LLC"),
+                                                              ("ownership_type", "franchise")}
+
+
+def test_export_without_operators_omits_operator_columns(tmp_path):
+    silver, out = tmp_path / "silver", tmp_path / "out"
+    write_silver(prices([(D2, "A", "T", "2.25")]), silver, D2)
+    gold = build_gold(open_warehouse(silver, stores([("A", "Bronx")])), BASKET)
+    export_site_data(gold, out, BASKET, [D2], {})
+    st = json.loads((out / "stores.json").read_text(encoding="utf-8"))
+    assert "operator_group" not in st[0]
+    assert json.loads((out / "operator_summary.json").read_text(encoding="utf-8")) == []
+    assert json.loads((out / "meta.json").read_text(encoding="utf-8"))["has_operators"] is False

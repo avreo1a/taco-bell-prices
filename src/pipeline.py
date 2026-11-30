@@ -22,7 +22,8 @@ from config import DEFAULT_CONFIG, City, Config, load_config
 from export.to_json import export_site_data, write_city_index
 from ingest.client import MenuClient
 from ingest.scrape import load_stores, raw_path, scrape_all
-from quality.checks import CheckResult, DataQualityError, run_checks
+from quality.checks import CheckResult, DataQualityError, check_operator_stores, run_checks
+from reference.operators import load_operators
 from transform.gold import build_gold
 from transform.silver import (
     SilverExistsError,
@@ -73,7 +74,8 @@ def publish(
 ) -> dict[str, pl.DataFrame]:
     """Build gold from all of a city's silver and export the site data."""
     paths = city.paths
-    con = open_warehouse(paths.silver_dir, stores, paths.warehouse)
+    con = open_warehouse(paths.silver_dir, stores, paths.warehouse,
+                         load_operators(paths.operators_csv))
     gold = build_gold(con, cfg.basket, run_date)
     run_dates = [r[0] for r in con.execute(
         "SELECT DISTINCT run_date FROM silver ORDER BY 1").fetchall()]
@@ -83,6 +85,15 @@ def publish(
     written = export_site_data(gold, paths.export_dir, cfg.basket, run_dates, failed, city=city)
     log.info("[%s] exported %d files to %s", city.id, len(written), paths.export_dir)
     return gold
+
+
+def operator_check(city: City, stores: pl.DataFrame) -> tuple[list[str], list[str]] | None:
+    """(operator-list codes, all store codes) for a city with an operator list, else None.
+    Uses the full store list, so a --limit run doesn't flag the stores it skipped."""
+    if city.paths.operators_csv is None:
+        return None
+    return (load_operators(city.paths.operators_csv)["store_code"].to_list(),
+            stores["store_code"].to_list())
 
 
 def gold_only(cfg: Config, city: City, run_date: date | None) -> int:
@@ -102,7 +113,13 @@ def gold_only(cfg: Config, city: City, run_date: date | None) -> int:
         if old.get("run_date") == run_date.isoformat():
             failed = {c: "failed in the original run" for c in old.get("failed_stores", [])}
     log.info("[%s] --gold-only: rebuilding %s from silver", city.id, run_date)
-    publish(cfg, city, load_stores(city.paths.stores_csv), run_date, failed)
+    stores = load_stores(city.paths.stores_csv)
+    if (check := operator_check(city, stores)) is not None:
+        result = check_operator_stores(*check)
+        if not result.passed:
+            log.error("[%s] [FAIL] %s: %s", city.id, result.name, result.detail)
+            return 1
+    publish(cfg, city, stores, run_date, failed)
     return 0
 
 
@@ -110,9 +127,8 @@ def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) 
     """scrape -> silver -> quality -> gold -> export for one city. Returns an exit code."""
     paths = city.paths
     title = f"{city.name} Taco Bell prices: {run_date}"
-    stores = load_stores(paths.stores_csv)
-    if args.limit:
-        stores = stores.head(args.limit)
+    all_stores = load_stores(paths.stores_csv)
+    stores = all_stores.head(args.limit) if args.limit else all_stores
     codes = stores["store_code"].to_list()
     log.info("[%s] run %s: %d stores", city.id, run_date, len(codes))
 
@@ -137,7 +153,8 @@ def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) 
     # 3. Quality
     previous = previous_run(read_history(paths.silver_dir), run_date)
     try:
-        results = run_checks(prices, previous, codes, failed, cfg.quality)
+        results = run_checks(prices, previous, codes, failed, cfg.quality,
+                             operator_check(city, all_stores))
     except DataQualityError as e:
         write_step_summary(title, [*e.failures], ["**Run failed data quality checks.**"])
         log.error("[%s] %s", city.id, e)

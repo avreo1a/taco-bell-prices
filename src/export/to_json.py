@@ -8,6 +8,7 @@
   prices.json          {item_id: [[store_code, price, rank], ...]}: compact for mobile
   price_changes.json   what changed since last week
   borough_spread.json  min/max/spread per borough and item
+  operator_summary.json  basket and spread by operator group / ownership type ([] if no list)
 """
 
 import json
@@ -82,7 +83,12 @@ def export_site_data(
         "failed_stores": sorted(failed_stores),
     }
 
-    files["stores.json"] = _records(bt.drop("run_date"))
+    # Operator columns only where the city has an operator list.
+    operator_cols = ["operator_entity", "operator_group", "ownership_type", "operator_confidence"]
+    has_operators = bt.height > 0 and bt["operator_group"].is_not_null().any()
+    files["stores.json"] = _records(
+        bt.drop("run_date", *([] if has_operators else operator_cols), strict=False))
+    files["meta.json"]["has_operators"] = bool(has_operators)
 
     items = (
         ip.group_by("item_id")
@@ -97,16 +103,18 @@ def export_site_data(
     )
     files["items.json"] = _records(items)
 
+    # sorted by item_id so a rebuild with the same data gives the same file
     files["prices.json"] = {
         item_id: [[r[0], float(r[1]), r[2]] for r in group.sort("price_rank", "store_code")
                   .select("store_code", "price", "price_rank").rows()]
-        for (item_id,), group in ip.group_by("item_id")
+        for (item_id,), group in sorted(ip.group_by("item_id"), key=lambda kv: kv[0])
     }
 
     files["price_changes.json"] = _records(
         pc.select("store_code", "street", "borough", "item_id", "item_name",
                   "old_price", "new_price", "change", "pct_change"))
     files["borough_spread.json"] = _records(gold["borough_spread"].drop("run_date"))
+    files["operator_summary.json"] = _records(gold["operator_summary"].drop("run_date"))
 
     written = []
     for name, data in files.items():

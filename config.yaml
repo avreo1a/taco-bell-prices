@@ -9,6 +9,8 @@ cities:
     short: NYC
     area: Borough
     stores_csv: data/stores/nyc_stores.csv
+    # Who runs each store (scripts/build_operators.py, from the FDD + NY SLA data). Optional.
+    operators_csv: data/stores/store_operators.csv
   - id: atlanta
     name: Atlanta
     short: ATL
@@ -34,6 +36,11 @@ cities:
     short: LA
     area: County        # Los Angeles + Orange (the LA-Long Beach-Anaheim metro)
     stores_csv: data/stores/la_stores.csv
+  - id: austin
+    name: Austin
+    short: ATX
+    area: County        # Travis, Williamson, Hays (Austin-Round Rock core)
+    stores_csv: data/stores/austin_stores.csv
 
 paths:
   raw_dir: data/raw            # bronze: data/raw/YYYY-MM-DD/{store_code}.json.gz (not in git)

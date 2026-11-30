@@ -1,0 +1,84 @@
+store_code,operator_entity,operator_group,ownership_type,source,match_method,match_confidence,group_note,sla_entity
+032879,Taco Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+037683,"Bronx Hub, Inc.",Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+041158,Broadway NYC Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+034607,GFE River Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE RIVER AVENUE LLC
+035069,GFE Jerome Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE JEROME AVENUE LLC
+035827,G.F. Enterprise LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE E FORDHAM ROAD LLC
+037467,United White Plains LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+039956,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+040572,United 72 LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+035325,United White Plains LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+040658,Broadway NYC Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+037094,United White Plains LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+040703,United 3490 LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+034818,GFE W Fordham Road LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',
+039959,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+039955,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+041334,52 Court TB LLC,LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,
+042688,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+022960,Taco NY Inc.,Taco NY Inc.,franchise,FDD 2026 Exhibit I,address+zip,exact,single entity,
+030731,Taco Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+037832,"283 Broadway Taco Bell, LLC",LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,
+035419,GFE Nostrand Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',
+036455,MHF Pitkin LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+037389,MHF 86 LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+033947,GFE Nostrand Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE NOSTRAND AVENUE LLC
+037051,MHF 5th Ave LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+034349,GFE Broadway-Brooklynn LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE BROADWAY BROOKLYN LLC
+036795,MHF Surf LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',MHF SURF LLC
+034150,GFE Flatbush Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE FLATBUSH AVENUE LLC
+037037,MHF Ralph LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+027767,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+039621,104 Third Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+026014,18 East 14th Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+034298,321 Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+040168,1 Madison Park Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+034646,TB CANTINA LLC,TB CANTINA LLC,corporate (unconfirmed),NY SLA license,address+zip,exact,not in the FDD franchisee list; entity from the SLA license,TB CANTINA LLC
+040461,545 Sixth Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+035828,230 Varick Taco Bell LLC,LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,230 VARICK TACO BELL LLC
+034922,TB CANTINA LLC,TB CANTINA LLC,corporate (unconfirmed),NY SLA license,address+zip,exact,not in the FDD franchisee list; entity from the SLA license,TB CANTINA LLC
+036012,TB CANTINA LLC,TB CANTINA LLC,corporate (unconfirmed),NY SLA license,address+zip,exact,not in the FDD franchisee list; entity from the SLA license,TB CANTINA LLC
+034273,TB CANTINA LLC,TB CANTINA LLC,corporate (unconfirmed),NY SLA license,address+zip,exact,not in the FDD franchisee list; entity from the SLA license,TB CANTINA LLC
+036708,707 Lex Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+042172,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+042304,Broadway NYC Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+035896,1614 Second Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+029968,Srivishnu Inc.,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+020816,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+042237,"SRINIDHHI, INC.",321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+040381,Taco 138 Inc,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+038758,Broadway US Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+032185,Taco Inc.,Taco Inc. group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; share a business phone number in the FDD,
+035416,GFE Nostrand Avenue LLC,GFE group,franchise,FDD 2026 Exhibit I,address+zip,exact,7 NY entities; share a business phone number in the FDD and same name root 'GFE',GFE DYCKMAN STREET LLC
+036927,161 E125th Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+036757,TB CANTINA LLC,TB CANTINA LLC,corporate (unconfirmed),NY SLA license,address+zip,exact,not in the FDD franchisee list; entity from the SLA license,TB CANTINA LLC
+035336,58A Fulton Taco Bell LLC,LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,58A FULTON TACO BELL LLC
+036773,"1266 First Taco, LLC",321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+041852,SRIMANTRA INC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+042033,LIC Tacos LLC,LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,
+036027,2224 31st Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+035334,Farrington Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+003200,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+043117,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+033459,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+036429,"8310 Astoria, LLC",321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+019851,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,
+036317,9506 63rd Rego Taco LLC,321 Taco LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,18 NY entities; share a business phone number in the FDD,
+039960,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+037525,"Fresh Pond Taco Bell, LLC",LIC Tacos LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,6 NY entities; share a business phone number in the FDD,
+039957,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+038804,MHF 79 LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+040319,United Metropolitan 1 LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+037095,119-16 Liberty BG LLC,1601 Jamaica LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,4 NY entities; share a business phone number in the FDD,
+039952,MHF MGMT II LLC,MHF group,franchise,FDD 2026 Exhibit I,address+zip,exact,12 NY entities; same name root 'MHF',
+033349,1601 Jamaica LLC,1601 Jamaica LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,4 NY entities; share a business phone number in the FDD,
+041498,HILLSIDE 175 BG LLC,1601 Jamaica LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,4 NY entities; share a business phone number in the FDD,
+038757,Jamaica 168 BG LLC,1601 Jamaica LLC group,franchise,FDD 2026 Exhibit I,address+zip,exact,4 NY entities; share a business phone number in the FDD,
+035457,United White Plains LLC,UNITED group,franchise,FDD 2026 Exhibit I,address+zip,exact,5 NY entities; same name root 'UNITED',
+043477,Fiesta Taco Inc.,FIESTA group,franchise,FDD 2026 Exhibit I,address+zip,exact,3 NY entities; share a business phone number in the FDD and same name root 'FIESTA',
+043481,Fiesta Tompkins Inc.,FIESTA group,franchise,FDD 2026 Exhibit I,address+zip,exact,3 NY entities; share a business phone number in the FDD and same name root 'FIESTA',
+039541,"HAZA Bell of Northeast, LLC","HAZA Bell of Northeast, LLC",franchise,FDD 2026 Exhibit I,address+zip,exact,single entity,
+043483,Fiesta Page Inc.,FIESTA group,franchise,FDD 2026 Exhibit I,address+zip,exact,3 NY entities; share a business phone number in the FDD and same name root 'FIESTA',
+039542,"HAZA Bell of Northeast, LLC","HAZA Bell of Northeast, LLC",franchise,FDD 2026 Exhibit I,number+street,fuzzy,single entity,
+035261,,Not in FDD (unnamed),corporate (unconfirmed),not in FDD franchisee list,none,none,not in the FDD franchisee list,

@@ -111,3 +111,30 @@ def test_run_checks_passes_clean_data():
     df = prices(store_with_n_items(D2, "A", 3))
     results = run_checks(df, prices(store_with_n_items(D1, "A", 3)), ["A"], {}, Q)
     assert all(r.passed for r in results)
+
+
+# --- operator list ------------------------------------------------------------
+
+def test_operator_stores_must_be_real_stores():
+    from quality.checks import check_operator_stores
+    assert check_operator_stores(["A", "B"], ["A", "B", "C"]).passed
+    r = check_operator_stores(["A", "X"], ["A", "B"])
+    assert not r.passed and "X" in r.detail
+
+
+def test_run_checks_fails_on_unknown_operator_store():
+    p = prices([(D2, "A", "1", "1.00")])
+    with pytest.raises(DataQualityError) as e:
+        run_checks(p, prices([]), ["A"], {}, Q, operator_check=(["A", "GHOST"], ["A"]))
+    assert [f.name for f in e.value.failures] == ["operator_stores"]
+
+
+def test_real_operator_list_matches_nyc_stores():
+    from ingest.scrape import load_stores
+    from reference.operators import load_operators
+    city = load_config().city("nyc")
+    ops = load_operators(city.paths.operators_csv)
+    assert ops.height > 0
+    assert set(ops["store_code"]) <= set(load_stores(city.paths.stores_csv)["store_code"])
+    assert set(ops["ownership_type"]) <= {"franchise", "corporate (unconfirmed)"}
+    assert set(ops["match_confidence"]) <= {"exact", "fuzzy", "none"}

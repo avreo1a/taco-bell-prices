@@ -82,20 +82,36 @@ def check_no_duplicates(prices: pl.DataFrame) -> CheckResult:
                        f"{dupes.height} duplicate (run_date, store_code, item_id) keys")
 
 
+def check_operator_stores(operator_codes: list[str], store_codes: list[str]) -> CheckResult:
+    """Every store in the operator list is a real store in this city's store list."""
+    unknown = sorted(set(operator_codes) - set(store_codes))
+    shown = ", ".join(unknown[:10]) + (" ..." if len(unknown) > 10 else "")
+    return CheckResult("operator_stores", not unknown,
+                       f"{len(unknown)} operator-list store codes not in the store list"
+                       + (f": {shown}" if unknown else ""))
+
+
 def run_checks(
     prices: pl.DataFrame,
     previous: pl.DataFrame,
     expected_stores: list[str],
     failed_stores: dict[str, str],
     cfg: QualityConfig,
+    operator_check: tuple[list[str], list[str]] | None = None,
 ) -> list[CheckResult]:
-    """Run every check, log the results, and raise if any failed."""
+    """Run every check, log the results, and raise if any failed.
+
+    operator_check: (operator-list store codes, every store code in the city's store list),
+    for a city with an operator list.
+    """
     results = [
         check_store_coverage(expected_stores, failed_stores, cfg.max_failed_fraction),
         check_price_range(prices, cfg),
         check_item_counts(prices, previous, cfg.item_count_tolerance),
         check_no_duplicates(prices),
     ]
+    if operator_check is not None:
+        results.append(check_operator_stores(*operator_check))
     for r in results:
         log.log(logging.INFO if r.passed else logging.ERROR,
                 "[%s] %s: %s", "PASS" if r.passed else "FAIL", r.name, r.detail)

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 120   # ~650 stores at 1-3s apart is ~30 minutes
+    timeout-minutes: 120   # ~700 stores at 1-3s apart is ~30 minutes
     steps:
       - uses: actions/checkout@v5
 

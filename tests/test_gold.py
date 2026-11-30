@@ -133,3 +133,66 @@ def test_alternates_must_not_repeat(tmp_path):
     cfg.write_text(text.replace('- "1110"', '- "22362"'), encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate"):
         load_config(cfg)
+
+
+# --- operators ---------------------------------------------------------------
+
+def _operators(rows):
+    """rows of (store_code, entity, group, ownership_type, match_confidence)."""
+    import polars as pl
+
+    from reference.operators import OPERATOR_SCHEMA
+    return pl.DataFrame(
+        [{"store_code": c, "operator_entity": e, "operator_group": g, "ownership_type": o,
+          "source": "test", "match_confidence": m} for c, e, g, o, m in rows],
+        schema=OPERATOR_SCHEMA)
+
+
+OPS = _operators([
+    ("A", "GFE One LLC", "GFE group", "franchise", "exact"),
+    ("B", "GFE Two LLC", "GFE group", "franchise", "fuzzy"),
+    ("C", None, "Not in FDD (unnamed)", "corporate (unconfirmed)", "none"),
+    ("Z", "Solo LLC", "Solo LLC", "franchise", "exact"),
+])
+
+
+@pytest.fixture
+def gold_ops(tmp_path):
+    write_silver(prices(WEEK1), tmp_path, D1)
+    write_silver(prices(WEEK2), tmp_path, D2)
+    return build_gold(open_warehouse(tmp_path, STORES, operators=OPS), BASKET)
+
+
+def test_basket_totals_carry_each_stores_operator(gold_ops):
+    bt = gold_ops["basket_totals"]
+    a = by(bt, store_code="A")
+    assert (a["operator_group"], a["ownership_type"], a["operator_confidence"]) == (
+        "GFE group", "franchise", "exact")
+    assert by(bt, store_code="C")["ownership_type"] == "corporate (unconfirmed)"
+
+
+def test_operator_summary_by_group_and_ownership(gold_ops):
+    os_ = gold_ops["operator_summary"]
+    gfe = by(os_, dimension="operator_group", name="GFE group")
+    # A basket 5.00, B basket 5.75
+    assert (gfe["stores"], gfe["stores_with_basket"]) == (2, 2)
+    assert gfe["avg_basket"] == Decimal("5.38")  # 5.375 rounded
+    assert (gfe["min_basket"], gfe["max_basket"]) == (Decimal("5.00"), Decimal("5.75"))
+    # items sold at both: T 2.00 vs 2.75 (0.75), D 3.00 vs 3.00 (0) -> avg 0.375
+    assert gfe["avg_item_spread"] == Decimal("0.38")
+    assert gfe["unconfirmed_stores"] == 1  # B matched fuzzily
+    solo = by(os_, dimension="operator_group", name="Solo LLC")
+    assert solo["stores_with_basket"] == 0 and solo["avg_basket"] is None  # Z has no drink
+    assert solo["avg_item_spread"] is None                                 # one store only
+    fr = by(os_, dimension="ownership_type", name="franchise")
+    assert (fr["stores"], fr["stores_with_basket"]) == (3, 2)
+    co = by(os_, dimension="ownership_type", name="corporate (unconfirmed)")
+    assert co["stores"] == 1 and co["unconfirmed_stores"] == 1
+    # store count per operator entity; the unnamed store has no entity row
+    ents = os_.filter(os_["dimension"] == "operator_entity")
+    assert sorted(ents["name"].to_list()) == ["GFE One LLC", "GFE Two LLC", "Solo LLC"]
+
+
+def test_no_operator_list_means_empty_summary(gold):
+    assert gold["operator_summary"].height == 0
+    assert gold["basket_totals"]["operator_group"].is_null().all()

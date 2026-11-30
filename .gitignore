@@ -5,3 +5,6 @@ __pycache__/
 data/raw/
 data/warehouse*.duckdb
 data/warehouse*.duckdb.wal
+
+# FDD PDFs list owners' personal names and phones: never commit them (only the extracted CSV).
+data/reference/*.pdf

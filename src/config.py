@@ -18,6 +18,7 @@ class Paths:
     silver_dir: Path
     warehouse: Path
     export_dir: Path
+    operators_csv: Path | None = None   # store -> operator table; only where we have one
 
 
 @dataclass(frozen=True)
@@ -91,6 +92,7 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
                 silver_dir=silver_root / c["id"],
                 warehouse=warehouse_dir / f"warehouse_{c['id']}.duckdb",
                 export_dir=export_root / c["id"],
+                operators_csv=root / c["operators_csv"] if c.get("operators_csv") else None,
             ),
         )
         for c in raw["cities"]

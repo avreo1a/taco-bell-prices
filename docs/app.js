@@ -73,13 +73,18 @@ const CITIES = {
     areas: { "Los Angeles": "LA", Orange: "OC" },
     hood: suburb("Los Angeles"),
   },
+  austin: {
+    state: "TX", center: [30.35, -97.75], zoom: 10, tableHead: "Cnty",
+    areas: { Travis: "TRV", Williamson: "WMS", Hays: "HAY" },
+    hood: suburb("Austin"),
+  },
 };
 const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "Area", areas: {}, hood: () => null };
 
 // Map dot ramp: hot magenta (cheap) -> electric purple (pricey).
 const RAMP_LO = [255, 45, 149], RAMP_HI = [130, 80, 255];
 
-const state = { city: "", measure: BASKET, borough: "", sortKey: "rank", sortDir: 1, active: null };
+const state = { city: "", measure: BASKET, borough: "", operator: "", sortKey: "rank", sortDir: 1, active: null };
 let data, map, markers = {}, city = FALLBACK_CITY;
 
 // ---------- helpers ----------
@@ -108,6 +113,33 @@ function areaOrder() {
   return [...known, ...[...present].filter((a) => !known.includes(a)).sort()];
 }
 const where = (s) => (hood(s) ? `in ${hood(s)}` : `on ${s.street}`);
+
+// ---------- operators (NYC only: who runs each store) ----------
+
+const UNCONFIRMED = "corporate (unconfirmed)";
+const hasOperators = () => Boolean(data.meta.has_operators);
+/** Operator filter value: "" (all), "own:<ownership_type>", or "grp:<operator_group>". */
+function opMatch(s) {
+  const f = state.operator;
+  if (!f) return true;
+  if (f.startsWith("own:")) return s.ownership_type === f.slice(4);
+  return s.operator_group === f.slice(4);
+}
+function opLabel() {
+  if (!state.operator) return "";
+  const v = state.operator.slice(4);
+  return v === UNCONFIRMED ? "Corporate (unconfirmed)" : v === "franchise" ? "Franchise" : v;
+}
+const isUnconfirmed = (s) => s.ownership_type !== "franchise" || s.operator_confidence !== "exact";
+function operatorText(s) {
+  if (!s.operator_group) return "";
+  if (s.ownership_type === "franchise") {
+    return s.operator_group + (s.operator_confidence === "exact" ? "" : " (loose address match)");
+  }
+  return s.operator_entity
+    ? `${s.operator_entity} · corporate (unconfirmed)`
+    : "Corporate (unconfirmed) · operator not named";
+}
 
 async function getJSON(name) {
   const r = await fetch(`data/${name}.json`, { cache: "no-cache" });
@@ -164,7 +196,7 @@ function valueAt(s, measure = state.measure) {
 /** One row per store for the selected measure and borough, ranked 1 = cheapest (ties share). */
 function currentRows() {
   const rows = data.stores
-    .filter((s) => !state.borough || s.borough === state.borough)
+    .filter((s) => (!state.borough || s.borough === state.borough) && opMatch(s))
     .map((s) => ({ ...s, value: valueAt(s) }));
   const values = rows.map((r) => r.value).filter((v) => v != null).sort((a, b) => a - b);
   for (const r of rows) r.rank = r.value == null ? null : 1 + values.findIndex((v) => v >= r.value);
@@ -187,7 +219,7 @@ function scaleFor(rows) {
 
 function renderBoard(rows) {
   const priced = rows.filter((r) => r.value != null).sort((a, b) => a.value - b.value || a.street.localeCompare(b.street));
-  const scope = state.borough || cityShort();
+  const scope = [state.borough || cityShort(), opLabel()].filter(Boolean).join(" · ");
   if (!priced.length) {
     countTo($("#h-lo"), null); countTo($("#h-hi"), null);
     $("#h-lo-where").textContent = "nowhere.";
@@ -250,6 +282,9 @@ function receipt(box, s, kind, scope) {
     el("div", { class: "r-center", text: s.street.toUpperCase() }),
     el("div", { class: "r-center r-dim", text: `${(hood(s) ?? s.city ?? s.borough).toUpperCase()}, ${city.state} ${s.zip}` }),
     el("div", { class: "r-center r-dim", text: `${date.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
+    // replaceChildren() would print a null child as "null", so spread an empty list instead
+    ...(operatorText(s) ? [el("div", { class: "r-center r-dim",
+      text: (s.ownership_type === "franchise" ? `RUN BY ${operatorText(s)}` : operatorText(s)).toUpperCase() })] : []),
     el("hr", { class: "r-rule" }),
     ...lines.map((l) => el("div", { class: `r-line${l.p == null ? " missing" : ""}` },
       el("span", { class: "name", text: `1 ${l.name}` }),
@@ -279,6 +314,8 @@ function renderControls() {
   }
   select.addEventListener("change", () => { state.measure = select.value; render(); });
 
+  if (hasOperators()) renderOperatorSelect();
+
   const tabs = $("#boro-tabs");
   const opts = [["", "ALL", `All ${areaPlural()}`], ...areaOrder().map((b) => [b, areaCode(b), b])];
   for (const [value, short, full] of opts) {
@@ -290,6 +327,28 @@ function renderControls() {
     });
     tabs.append(b);
   }
+}
+
+function renderOperatorSelect() {
+  const select = $("#operator");
+  $("#op-pick").hidden = false;
+  const groups = [...new Set(data.stores.map((s) => s.operator_group).filter(Boolean))].sort();
+  const ownTypes = [...new Set(data.stores.map((s) => s.ownership_type).filter(Boolean))].sort().reverse();
+  const unconfirmedGroup = (g) => data.stores.some((s) => s.operator_group === g && isUnconfirmed(s));
+  select.replaceChildren(
+    el("option", { value: "", text: "All operators" }),
+    el("optgroup", { label: "Ownership" }, ...ownTypes.map((o) =>
+      el("option", { value: `own:${o}`, text: o === "franchise" ? "Franchise" : "Corporate (unconfirmed)" }))),
+    el("optgroup", { label: "Operator group" }, ...groups.map((g) =>
+      el("option", { value: `grp:${g}`, text: unconfirmedGroup(g) ? `${g} (unconfirmed)` : g }))));
+  select.value = state.operator;
+  select.addEventListener("change", () => { state.operator = select.value; render(true); });
+}
+
+function setOperator(value) {
+  state.operator = value;
+  if (hasOperators()) $("#operator").value = value;
+  render(true);
 }
 
 function renderNote(rows) {
@@ -385,7 +444,8 @@ function sortRows(rows) {
 
 function renderTable(rows, scale) {
   const have = rows.filter((r) => r.value != null).length;
-  $("#list-title").textContent = `${measureLabel()} · ${state.borough || `All ${areaPlural()}`} · ${have} stores`;
+  $("#list-title").textContent = [measureLabel(), state.borough || `All ${areaPlural()}`, opLabel(), `${have} stores`]
+    .filter(Boolean).join(" · ");
   for (const th of document.querySelectorAll("#store-table th")) {
     th.setAttribute("aria-sort", th.dataset.key === state.sortKey ? (state.sortDir > 0 ? "ascending" : "descending") : "none");
   }
@@ -395,7 +455,8 @@ function renderTable(rows, scale) {
     else price.append(el("span", { class: "pip", style: `background:${scale.color(r.value)}`, "aria-hidden": "true" }), num(r.value));
     const tr = el("tr", { "data-code": r.store_code, tabindex: "0" },
       el("td", { class: "num", text: r.rank == null ? "—" : String(r.rank).padStart(2, "0") }),
-      el("td", { class: "street" }, r.street, el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() })),
+      el("td", { class: "street" }, r.street, el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() }),
+        operatorText(r) ? el("span", { class: "sub op", text: operatorText(r) }) : null),
       el("td", { text: areaCode(r.borough), title: r.borough }),
       price);
     if (r.store_code === state.active) tr.classList.add("active");
@@ -415,6 +476,7 @@ function renderSpread() {
   $("#spread-title").textContent = `${measureLabel()}, cheapest and priciest store per ${areaWord()}.`;
   const by = {};
   for (const s of data.stores) {
+    if (!opMatch(s)) continue;
     const v = valueAt(s);
     if (v == null) continue;
     const b = (by[s.borough] ??= { n: 0, min: Infinity, max: -Infinity });
@@ -447,7 +509,8 @@ function renderChanges() {
       el("strong", { text: "First week on the job." }), "Ask us again next week."));
     return;
   }
-  let rows = data.changes.filter((c) => !state.borough || c.borough === state.borough);
+  const shownStores = new Set(data.stores.filter(opMatch).map((s) => s.store_code));
+  let rows = data.changes.filter((c) => (!state.borough || c.borough === state.borough) && shownStores.has(c.store_code));
   if (state.measure !== BASKET) rows = rows.filter((c) => c.item_id === state.measure);
   if (!rows.length) {
     box.replaceChildren(el("p", { class: "empty" },
@@ -468,6 +531,99 @@ function renderChanges() {
     el("table", { class: "slip" },
       el("thead", {}, el("tr", {}, el("th", { text: "Item" }), el("th", { class: "num", text: "Was" }), el("th", { class: "num", text: "Now" }))),
       tbody));
+}
+
+// ---------- operators chart ----------
+
+/** Dot plot, one row per operator group: dot = average basket, line = the group's cheapest
+ *  to priciest store. Hollow dot + "unconfirmed" tag where any store is unconfirmed. Always
+ *  the basket (the comparable measure), whatever item is picked above. */
+function renderOperators() {
+  const section = $("#operators");
+  const groups = (data.operators || [])
+    .filter((r) => r.dimension === "operator_group" && r.avg_basket != null)
+    .sort((a, b) => b.avg_basket - a.avg_basket || a.name.localeCompare(b.name));
+  section.hidden = !groups.length;
+  if (!groups.length) return;
+
+  const total = groups.reduce((n, g) => n + g.stores_with_basket, 0);
+  $("#ops-sub").textContent =
+    `Average basket per operator group, ${total} stores with a full basket. The dot is the average; ` +
+    "the line runs from the group's cheapest store to its priciest. Hollow dot = unconfirmed. Click a row to filter.";
+
+  const own = Object.fromEntries((data.operators || [])
+    .filter((r) => r.dimension === "ownership_type").map((r) => [r.name, r]));
+  const fr = own.franchise, co = own[UNCONFIRMED];
+  $("#ops-own").replaceChildren(...(fr?.avg_basket != null && co?.avg_basket != null ? [
+    "Franchise stores average ", el("strong", { text: fmt(fr.avg_basket) }), ` (${fr.stores_with_basket} stores). `,
+    "Stores not on the franchise list (corporate, unconfirmed) average ", el("strong", { text: fmt(co.avg_basket) }),
+    ` (${co.stores_with_basket}).`] : []));
+
+  const lo = Math.floor(Math.min(...groups.map((g) => g.min_basket)));
+  const hi = Math.ceil(Math.max(...groups.map((g) => g.max_basket)));
+  const pct = (v) => `${(100 * (v - lo)) / (hi - lo || 1)}%`;
+  const step = hi - lo > 12 ? 4 : 2;
+  const ticks = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) ticks.push(t);
+
+  const tip = $("#ops-tip");
+  const showTip = (row, g) => {
+    tip.replaceChildren(
+      el("div", { class: "t-where", text: g.name }),
+      el("div", { class: "t-dim", text: g.ownership_type === "franchise" ? "Franchise" : "Corporate (unconfirmed)" }),
+      el("div", {}, el("strong", { text: fmt(g.avg_basket) }), ` average · ${g.stores_with_basket} store(s)`),
+      el("div", { class: "t-dim", text: `Range ${fmt(g.min_basket)} – ${fmt(g.max_basket)}` +
+        (g.avg_item_spread != null ? ` · items vary ${fmt(g.avg_item_spread)} on avg` : "") }),
+      ...(g.unconfirmed_stores ? [el("div", { class: "t-dim", text: `${g.unconfirmed_stores} of ${g.stores} store(s) unconfirmed` })] : []));
+    tip.hidden = false;
+    const box = section.getBoundingClientRect(), r = row.getBoundingClientRect();
+    tip.style.top = `${r.bottom - box.top + 4}px`;
+    tip.style.left = `${Math.max(0, Math.min(r.left - box.left + r.width / 2 - tip.offsetWidth / 2, box.width - tip.offsetWidth))}px`;
+  };
+  const hideTip = () => { tip.hidden = true; };
+
+  const rows = groups.map((g) => {
+    const unconf = g.unconfirmed_stores > 0;
+    const value = `grp:${g.name}`;
+    const n = g.stores_with_basket;
+    const label = `${g.name}: average basket ${fmt(g.avg_basket)} across ${n} stores, ` +
+      `from ${fmt(g.min_basket)} to ${fmt(g.max_basket)}${unconf ? `; ${g.unconfirmed_stores} unconfirmed` : ""}. Filter to this group.`;
+    const row = el("div", { class: `ops-row${state.operator === value ? " active" : ""}`, role: "button", tabindex: "0",
+      "aria-pressed": String(state.operator === value), "aria-label": label },
+      el("div", { class: "ops-name" },
+        el("span", { class: "n", text: g.name }),
+        el("span", { class: "meta", text: `${n} store${n === 1 ? "" : "s"}${g.ownership_type === "franchise" ? "" : " · corporate"}` }),
+        unconf ? el("span", { class: "tag", text: "unconfirmed" }) : null),
+      el("div", { class: "ops-track", "aria-hidden": "true" },
+        ...ticks.map((t) => el("span", { class: "grid", style: `left:${pct(t)}` })),
+        g.max_basket > g.min_basket
+          ? el("span", { class: "range", style: `left:${pct(g.min_basket)};width:calc(${pct(g.max_basket)} - ${pct(g.min_basket)})` })
+          : null,
+        el("span", { class: `dot${unconf ? " hollow" : ""}`, style: `left:${pct(g.avg_basket)}` })),
+      el("div", { class: "ops-val", text: fmt(g.avg_basket) }));
+    const toggle = () => setOperator(state.operator === value ? "" : value);
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+    row.addEventListener("pointerenter", () => showTip(row, g));
+    row.addEventListener("pointerleave", hideTip);
+    row.addEventListener("focus", () => showTip(row, g));
+    row.addEventListener("blur", hideTip);
+    return row;
+  });
+  const axis = el("div", { class: "ops-row ops-axis", "aria-hidden": "true" },
+    el("div", { class: "ops-name" }),
+    el("div", { class: "ops-track" }, ...ticks.map((t) => el("span", { class: "tick", style: `left:${pct(t)}`, text: `$${t}` }))),
+    el("div", { class: "ops-val" }));
+  $("#ops-chart").replaceChildren(...rows, axis);
+
+  $("#ops-table tbody").replaceChildren(...groups.map((g) => el("tr", {},
+    el("td", { text: g.name + (g.unconfirmed_stores ? " (unconfirmed)" : "") }),
+    el("td", { text: g.ownership_type === "franchise" ? "Franchise" : "Corporate (unconfirmed)" }),
+    el("td", { class: "num", text: String(g.stores_with_basket) }),
+    el("td", { class: "num", text: num(g.avg_basket) }),
+    el("td", { class: "num", text: num(g.min_basket) }),
+    el("td", { class: "num", text: num(g.max_basket) }),
+    el("td", { class: "num", text: num(g.avg_item_spread) }))));
 }
 
 // ---------- interaction ----------
@@ -511,6 +667,7 @@ function render(refit = false) {
   renderTable(rows, scale);
   renderSpread();
   renderChanges();
+  renderOperators();
 }
 
 /** Pick the city from ?city=, falling back to the first one with data. */
@@ -539,7 +696,8 @@ async function main() {
     renderCityTabs(cities);
     const [meta, stores, items, prices, changes] = await Promise.all(
       ["meta", "stores", "items", "prices", "price_changes"].map(getCityJSON));
-    data = { meta, stores, items, prices, changes, priceIndex: {},
+    const operators = meta.has_operators ? await getCityJSON("operator_summary").catch(() => []) : [];
+    data = { meta, stores, items, prices, changes, operators, priceIndex: {},
       itemsById: Object.fromEntries(items.map((i) => [i.item_id, i])) };
   } catch (e) {
     $("#h-lo").textContent = "86'd.";

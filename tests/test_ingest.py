@@ -163,7 +163,8 @@ def test_real_store_file_loads():
 
 def test_config_keeps_each_city_separate():
     cfg = load_config()
-    assert [c.id for c in cfg.cities] == ["nyc", "atlanta", "seattle", "chicago", "boston", "la"]
+    assert [c.id for c in cfg.cities] == [
+        "nyc", "atlanta", "seattle", "chicago", "boston", "la", "austin"]
     nyc, atl = cfg.city("nyc").paths, cfg.city("atlanta").paths
     assert nyc.raw_dir == atl.raw_dir  # store codes are unique chain-wide
     assert len({nyc.silver_dir, atl.silver_dir}) == 2
@@ -184,6 +185,7 @@ def test_real_atlanta_store_file_loads():
     ("chicago", {"Cook", "DuPage", "Kane", "Lake", "McHenry", "Will"}),
     ("boston", {"Suffolk", "Middlesex", "Norfolk", "Essex"}),
     ("la", {"Los Angeles", "Orange"}),
+    ("austin", {"Travis", "Williamson", "Hays"}),
 ])
 def test_real_new_city_store_files_load(city_id, counties):
     df = load_stores(load_config().city(city_id).paths.stores_csv)

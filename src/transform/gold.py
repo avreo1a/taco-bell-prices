@@ -7,6 +7,9 @@ All tables describe the latest run (or `run_date` if given):
                    item, or else the first same-price alternate the store sells.
   price_changes    prices that changed since the previous run
   borough_spread   min / max / spread per borough for every item, plus the basket
+  operator_summary per operator entity, operator group and ownership type: store count,
+                   average / min / max basket, and average item price spread. Empty for a
+                   city without an operator list.
 """
 
 from datetime import date
@@ -16,7 +19,8 @@ import polars as pl
 
 from config import BasketItem
 
-GOLD_TABLES = ("item_prices", "basket_totals", "price_changes", "borough_spread")
+GOLD_TABLES = ("item_prices", "basket_totals", "price_changes", "borough_spread",
+               "operator_summary")
 BASKET_ID = "basket"  # pseudo item_id for the basket row in borough_spread
 
 
@@ -104,11 +108,14 @@ def build_gold(
     """)
     con.execute("""
     CREATE OR REPLACE TABLE basket_totals AS
-    SELECT *,
-        CASE WHEN basket_total IS NOT NULL
-             THEN RANK() OVER (ORDER BY basket_total NULLS LAST) END AS basket_rank
-    FROM basket_totals
-    ORDER BY basket_total NULLS LAST, store_code
+    SELECT b.*,
+        CASE WHEN b.basket_total IS NOT NULL
+             THEN RANK() OVER (ORDER BY b.basket_total NULLS LAST) END AS basket_rank,
+        o.operator_entity, o.operator_group, o.ownership_type,
+        o.match_confidence AS operator_confidence
+    FROM basket_totals b
+    LEFT JOIN operators o USING (store_code)
+    ORDER BY b.basket_total NULLS LAST, b.store_code
     """)
 
     con.execute("""
@@ -150,6 +157,54 @@ def build_gold(
     FROM per_store
     GROUP BY borough, item_id
     ORDER BY item_id, borough
+    """)
+
+    # One row per (dimension, name). "Unconfirmed" stores are corporate (unconfirmed) or
+    # matched to the FDD only fuzzily; the site labels groups that include any.
+    con.execute("""
+    CREATE OR REPLACE TABLE operator_summary AS
+    WITH st AS (
+        SELECT o.store_code, o.operator_entity, o.operator_group, o.ownership_type,
+               o.match_confidence, b.basket_total
+        FROM operators o
+        JOIN basket_totals b USING (store_code)
+    ),
+    dims AS (
+        SELECT 'operator_group' AS dimension, operator_group AS name, * FROM st
+        UNION ALL
+        SELECT 'ownership_type', ownership_type, * FROM st
+        UNION ALL
+        SELECT 'operator_entity', operator_entity, * FROM st WHERE operator_entity IS NOT NULL
+    ),
+    item_spread AS (
+        -- per item: priciest minus cheapest among this group's stores (2+ stores selling it)
+        SELECT d.dimension, d.name, ip.item_id, max(ip.price) - min(ip.price) AS spread
+        FROM dims d
+        JOIN item_prices ip USING (store_code)
+        GROUP BY d.dimension, d.name, ip.item_id
+        HAVING count(*) >= 2
+    ),
+    spread AS (
+        SELECT dimension, name, round(avg(spread), 2)::DECIMAL(8,2) AS avg_item_spread
+        FROM item_spread GROUP BY dimension, name
+    )
+    SELECT
+        (SELECT cur FROM params) AS run_date,
+        d.dimension, d.name,
+        any_value(d.ownership_type) FILTER (WHERE d.dimension <> 'ownership_type')
+            AS ownership_type,
+        count(*)                                    AS stores,
+        count(d.basket_total)                       AS stores_with_basket,
+        round(avg(d.basket_total), 2)::DECIMAL(8,2) AS avg_basket,
+        min(d.basket_total)                         AS min_basket,
+        max(d.basket_total)                         AS max_basket,
+        any_value(s.avg_item_spread)                AS avg_item_spread,
+        count(*) FILTER (WHERE d.ownership_type <> 'franchise'
+                            OR d.match_confidence <> 'exact') AS unconfirmed_stores
+    FROM dims d
+    LEFT JOIN spread s USING (dimension, name)
+    GROUP BY d.dimension, d.name
+    ORDER BY d.dimension, avg_basket DESC NULLS LAST, d.name
     """)
 
     return {name: con.sql(f"SELECT * FROM {name}").pl() for name in GOLD_TABLES}

@@ -18,6 +18,7 @@ import duckdb
 import polars as pl
 
 from ingest.scrape import load_raw, raw_path
+from reference.operators import load_operators
 from transform.parse import SILVER_SCHEMA, parse_menu
 
 log = logging.getLogger(__name__)
@@ -86,9 +87,11 @@ def previous_run(history: pl.DataFrame, run_date: date) -> pl.DataFrame:
 
 
 def open_warehouse(
-    silver_dir: Path, stores: pl.DataFrame, db_path: Path | str = ":memory:"
+    silver_dir: Path, stores: pl.DataFrame, db_path: Path | str = ":memory:",
+    operators: pl.DataFrame | None = None,
 ) -> duckdb.DuckDBPyConnection:
-    """DuckDB connection with two views: `silver` (all weeks) and `stores`."""
+    """DuckDB connection with `silver` (all weeks), `stores`, and `operators` (who runs each
+    store; empty for a city without an operator list)."""
     if db_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         Path(db_path).unlink(missing_ok=True)  # gold is rebuilt from silver every run
@@ -107,4 +110,7 @@ def open_warehouse(
     con.register("stores_df", stores)
     con.execute("CREATE TABLE stores AS SELECT * FROM stores_df")
     con.unregister("stores_df")
+    con.register("operators_df", operators if operators is not None else load_operators(None))
+    con.execute("CREATE TABLE operators AS SELECT * FROM operators_df")
+    con.unregister("operators_df")
     return con

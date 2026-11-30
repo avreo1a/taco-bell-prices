@@ -1,8 +1,8 @@
-# Taco Bell Prices: NYC, Atlanta, Seattle, Chicago, Boston, and LA
+# Taco Bell Prices: NYC, Atlanta, Seattle, Chicago, Boston, LA, and Austin
 
 Taco Bell prices aren't the same everywhere. A Crunchwrap Supreme in one part of the Bronx can
 cost more than the same Crunchwrap a few blocks away. This project collects the full menu price list from
-**every Taco Bell in six US metros once a week**, keeps the history, and
+**every Taco Bell in seven US metros once a week**, keeps the history, and
 publishes a free static site that shows which stores are cheapest.
 
 | City | Stores | Grouped by |
@@ -13,10 +13,11 @@ publishes a free static site that shows which stores are cheapest.
 | Chicago | 169 | County: Cook plus the five collar counties (DuPage, Kane, Lake, McHenry, Will) |
 | Boston | 26 | County: Suffolk, Middlesex, Norfolk, Essex |
 | Los Angeles | 236 | County: Los Angeles, Orange |
+| Austin | 48 | County: Travis, Williamson, Hays |
 
 Each city is tracked separately, and stores are only ranked against stores in the same city. The
-site has a city switch (NYC / ATL / SEA / CHI / BOS / LA); `?city=atlanta` links straight to Atlanta,
-and the other ids are `seattle`, `chicago`, `boston`, and `la`.
+site has a city switch (NYC / ATL / SEA / CHI / BOS / LA / ATX); `?city=atlanta` links straight to Atlanta,
+and the other ids are `seattle`, `chicago`, `boston`, `la`, and `austin`.
 
 **Live site:** https://avreo1a.github.io/taco-bell-prices/
 
@@ -59,6 +60,7 @@ flowchart LR
 | `basket_totals` | What does the basket cost at each store? |
 | `price_changes` | Which prices changed since last week? |
 | `borough_spread` | Cheapest, priciest, and spread per borough (county in Atlanta), for every item and the basket |
+| `operator_summary` | NYC only: store count, average / cheapest / priciest basket, and average item price spread per operator entity, operator group, and ownership type (franchise vs. corporate, unconfirmed) |
 
 The **basket** is set in `config.yaml`: Crunchwrap Supreme, Chalupa Supreme, Cheesy Gordita
 Crunch, Large Baja Blast, and Classic Luxe Box. A store missing any basket item gets no total,
@@ -86,6 +88,7 @@ GitHub Actions page shows which one failed and why.
 | Price range | Every price is above $0 and at most $60 (LA party packs reach $44.99). Known-free items (sauce packets, breakfast salsa, some sauces, and straws, napkins and forks in LA) are allowed at $0; pass-redemption rewards are dropped by the parser. Any other $0 item fails the run. |
 | Item counts | Each store's item count is within 30% of its count last week. |
 | No duplicates | No repeated (run_date, store_code, item_id). |
+| Operator stores | NYC only: every store_code in `data/stores/store_operators.csv` is in `nyc_stores.csv`. Also checked on `--gold-only` runs. |
 
 ## Project layout
 
@@ -98,10 +101,12 @@ src/
   ingest/scrape.py       loops over stores one at a time, saves bronze
   transform/parse.py     raw menu JSON → silver rows
   transform/silver.py    writes/reads weekly Parquet; opens DuckDB over it
-  transform/gold.py      the four gold tables, in DuckDB SQL
-  quality/checks.py      the four checks
+  transform/gold.py      the five gold tables, in DuckDB SQL
+  quality/checks.py      the data quality checks
+  reference/operators.py FDD parsing, address normalization, entity grouping, store matching
   export/to_json.py      gold → docs/data/{city}/*.json, plus docs/data/cities.json
 scripts/build_stores.py  picks a city's stores out of stores.csv and adds counties (run by hand)
+scripts/build_operators.py  works out who runs each NYC store, from the FDD + NY SLA (run by hand)
 tests/                   pytest; saved real response in tests/fixtures/, no network
 docs/                    the website (index.html, app.js, style.css, data/)
 .github/workflows/       scrape.yml (weekly), ci.yml (every push)
@@ -124,7 +129,7 @@ ruff check src tests
 # 3. Quick check against 3 real stores per city (writes only raw files)
 python src/pipeline.py --limit 3
 
-# 4. Full run (~30 minutes: ~650 stores, 1–3 seconds apart)
+# 4. Full run (~30 minutes: ~700 stores, 1–3 seconds apart)
 python src/pipeline.py
 
 # 5. Look at the site
@@ -211,7 +216,8 @@ bigger.
 - **The other metros follow the same idea**: a few core counties, so stores can be grouped and
   there are enough of them to compare. Seattle is King, Snohomish, and Pierce. Chicago is Cook
   plus the five collar counties. Boston is Suffolk, Middlesex, Norfolk, and Essex (only 26 stores;
-  Massachusetts has few Taco Bells). LA is Los Angeles plus Orange County.
+  Massachusetts has few Taco Bells). LA is Los Angeles plus Orange County. Austin is Travis, Williamson,
+  and Hays.
 
 ## Adding a city
 
@@ -224,6 +230,55 @@ bigger.
    column means (`Borough`, `County`, ...).
 3. Optionally add a map center, area abbreviations, and neighborhood names to `CITIES` in
    `docs/app.js`. Without them the site still works, with generic defaults.
+
+## Data sources
+
+| Source | What it gives | Used for |
+|---|---|---|
+| tacobell.com menu API | Each store's full menu and regular prices | All prices (weekly) |
+| [locations.tacobell.com](https://locations.tacobell.com/) crawl (`stores.csv`) | Store codes, addresses, coordinates | Store lists for every city |
+| [U.S. Census geocoder](https://geocoding.geo.census.gov/) | County for each store's coordinates | Grouping stores outside NYC |
+| **Taco Bell Franchise Disclosure Document, 2026** (Taco Bell Franchisor, LLC; issued March 26, 2026). Exhibit I lists franchised units open on December 31, 2025, by address and entity | Which franchise entity runs each NYC store | `operator_group`, `ownership_type` |
+| **NY State Liquor Authority, "Current Liquor Authority Active Licenses"** ([data.ny.gov dataset 9s3h-dpkz](https://data.ny.gov/d/9s3h-dpkz)) | The legal entity on each licensed (Cantina) premises | A second source for Cantina stores, and the entity name for stores not on the franchise list |
+
+### Store operators (NYC)
+
+`scripts/build_operators.py --fdd <the FDD PDF>` builds `data/stores/store_operators.csv`
+(store_code, operator_entity, operator_group, ownership_type, source, match_method,
+match_confidence, group_note, sla_entity). It's run by hand when a new FDD comes out (once a
+year), not weekly. How it works:
+
+- **Extraction.** Exhibit I is read with xpdf's `pdftotext -table` (Git for Windows ships it).
+  Its `-layout` mode shifts the entity column onto the wrong rows on some pages, so it isn't used.
+  NY rows go to `data/reference/fdd_franchisees_ny.csv` (entity_name, street, city, zip,
+  operator_group, group_note).
+- **Matching.** Addresses are normalized (lowercase, no punctuation, St → Street, E → East,
+  First → 1st, "149 St" → "149th Street", unit numbers dropped), then matched to
+  `nyc_stores.csv`. *Exact* = same normalized address and ZIP. *Fuzzy* = same house number and
+  ZIP with a similar street name, or same house number and nearly the same street in another ZIP.
+  Everything that isn't exact goes to `data/reference/operator_review.csv` to check by hand,
+  along with stores where the SLA license names a different entity than the FDD, and
+  licenses that matched no store. A license confirmed by hand to belong to a store (a corner
+  store licensed under its cross street, say) goes in `data/reference/sla_store_links.csv`;
+  a link that stops pointing at a real license or store fails the script.
+- **Ownership.** A store on the FDD franchise list is `franchise`. Any other store is
+  `corporate (unconfirmed)`: the FDD doesn't list company-owned units by address, so a store
+  missing from the franchise list is probably, but not certainly, company-owned. If an SLA
+  license names its entity, that's the operator (for example TB CANTINA LLC); otherwise the
+  operator group is "Not in FDD (unnamed)".
+- **Groups.** Entities are one `operator_group` if they share a business phone number in the
+  FDD or a distinctive name root (GFE…, MHF…, United…). `group_note` says which rule applied.
+  A group made only by a shared phone is named after one of its entities.
+
+On 2026-11-29, 68 of 83 NYC stores matched the FDD exactly, 1 matched fuzzily (2259 Richmond
+Ave: the FDD has ZIP 10309, the store list 10314), and 14 weren't on the franchise list. Of
+those 14, 5 Manhattan Cantinas are licensed to TB CANTINA LLC.
+
+**Privacy.** Only company names are stored. The FDD also lists franchisees' phone numbers and,
+for closed units, owners' names and home phone numbers. Phone numbers are used in memory to
+group entities and never written, the closed-units section isn't read at all, and an entity
+that doesn't look like a company (no LLC / Inc / Corp ...) is written as "(withheld: not a
+company name)". The FDD PDF itself is git-ignored (`data/reference/*.pdf`).
 
 ## Findings
 

@@ -1,0 +1,21 @@
+store_code,store_street,store_zip,candidate_entity,candidate_street,candidate_zip,source,match_method,match_confidence,reason
+035827,361 E. Fordham Road,10458,G.F. Enterprise LLC,361 E. Fordham Road,10458,FDD,address+zip,exact,SLA license names a different entity: GFE E FORDHAM ROAD LLC
+042688,536 Myrtle Avenue,11205,,,,,none,none,not in the FDD franchisee list; no SLA license either
+034349,1359 Broadway,11221,GFE Broadway-Brooklynn LLC,1359 Broadway,11221,FDD,address+zip,exact,SLA license names a different entity: GFE BROADWAY BROOKLYN LLC
+027767,390 8th Avenue,10001,,,,,none,none,not in the FDD franchisee list; no SLA license either
+034646,224 7th Ave,10011,TB CANTINA LLC,224 7TH AVE,10011,SLA,address+zip,exact,not in the FDD franchisee list; SLA exact match
+034922,500 8th Avenue,10018,TB CANTINA LLC,500 8TH AVE,10018,SLA,address+zip,exact,not in the FDD franchisee list; SLA exact match
+036012,976 6th Ave,10018,TB CANTINA LLC,976 6TH AVE,10018,SLA,address+zip,exact,not in the FDD franchisee list; SLA exact match
+034273,840 8th Ave,10019,TB CANTINA LLC,840 8TH AVE,10019,SLA,address+zip,exact,not in the FDD franchisee list; SLA exact match
+042172,2818 Broadway,10025,,,,,none,none,not in the FDD franchisee list; no SLA license either
+020816,173 E. 116th Street,10029,,,,,none,none,not in the FDD franchisee list; no SLA license either
+035416,175 Dyckman Street,10034,GFE Nostrand Avenue LLC,175 Dyckman Street,10034,FDD,address+zip,exact,SLA license names a different entity: GFE DYCKMAN STREET LLC
+036757,1501 Broadway,10036,TB CANTINA LLC,1501 BROADWAY,10036,SLA,address+zip,exact,not in the FDD franchisee list; SLA exact match
+003200,172-12 Northern Blvd.,11358,,,,,none,none,not in the FDD franchisee list; no SLA license either
+043117,61-02 Springfield Blvd,11364,,,,,none,none,not in the FDD franchisee list; no SLA license either
+033459,3801 Junction BLVD,11368,,,,,none,none,not in the FDD franchisee list; no SLA license either
+019851,8301 37th Ave,11372,,,,,none,none,not in the FDD franchisee list; no SLA license either
+039542,2259 Richmond Avenue,10314,"HAZA Bell of Northeast, LLC",2259 Richmond Ave,10309,FDD,number+street,fuzzy,"fuzzy FDD match (number+street, street similarity 1.00)"
+035261,2655 Richmond Ave,10314,,,,,none,none,not in the FDD franchisee list; no SLA license either
+,,,246 23rd Taco LLC,246 E 23rd St,10010,FDD,none,none,FDD unit in an NYC ZIP that matched no store
+,,,240 West 40th Taco LLC,240 West 40th St,10018,FDD,none,none,FDD unit in an NYC ZIP that matched no store

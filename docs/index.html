@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Taco Bell Prices</title>
-  <meta name="description" content="Weekly menu prices at every Taco Bell in New York City, Atlanta, Seattle, Chicago, Boston, and Los Angeles. Same Crunchwrap, different neighborhood, different price.">
+  <meta name="description" content="Weekly menu prices at every Taco Bell in New York City, Atlanta, Seattle, Chicago, Boston, Los Angeles, and Austin. Same Crunchwrap, different neighborhood, different price.">
   <meta name="theme-color" content="#0b0a0d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -49,6 +49,10 @@
           <select id="measure"></select>
         </label>
         <div class="boro-tabs" role="group" aria-label="Area" id="boro-tabs"></div>
+        <label class="item-pick op-pick" id="op-pick" hidden>
+          <span class="sr-only">Operator</span>
+          <select id="operator"></select>
+        </label>
       </div>
       <p id="basket-note" class="note"></p>
     </section>
@@ -96,13 +100,28 @@
         <div id="changes"></div>
       </div>
     </section>
+
+    <section class="wrap operators" id="operators" aria-labelledby="ops-title" hidden>
+      <h2 class="slip-title" id="ops-title"><span>Which operators charge the most?</span><span class="leader" aria-hidden="true"></span></h2>
+      <p class="slip-sub" id="ops-sub"></p>
+      <p class="ops-own" id="ops-own"></p>
+      <div class="ops-chart" id="ops-chart"></div>
+      <div class="ops-tip" id="ops-tip" role="tooltip" hidden></div>
+      <details class="ops-table">
+        <summary>Show as a table</summary>
+        <table class="slip" id="ops-table">
+          <thead><tr><th>Operator group</th><th>Ownership</th><th class="num">Stores</th><th class="num">Avg</th><th class="num">Low</th><th class="num">High</th><th class="num">Item spread</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </details>
+      <p class="ops-note">Who runs each store comes from Taco Bell's 2026 Franchise Disclosure Document (its list of franchised units) and NY State Liquor Authority licenses. Company names only. <strong>Unconfirmed</strong> means the store isn't in the FDD's franchise list, so it may be company-owned, or matched only loosely by address.</p>
+    </section>
   </main>
 
   <footer class="wrap colophon">
     <p class="come-again"><span class="leader" aria-hidden="true"></span><span>Thank you · Come again</span><span class="leader" aria-hidden="true"></span></p>
     <p>Regular menu prices from tacobell.com's public menu data, one request per store per week.
-      Happier Hour discounts excluded. Not affiliated with Taco Bell.
-      <a href="https://github.com/avreo1a/taco-bell-prices">Source and method on GitHub</a>.</p>
+      Happier Hour discounts excluded. Not affiliated with Taco Bell.</p>
   </footer>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
