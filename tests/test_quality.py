@@ -45,7 +45,7 @@ def test_coverage_with_real_store_count():
 # --- price range --------------------------------------------------------------
 
 @pytest.mark.parametrize("price,ok", [
-    ("0.00", False), ("-1.00", False), ("0.01", True), ("40.00", True), ("40.01", False),
+    ("0.00", False), ("-1.00", False), ("0.01", True), ("44.99", True), ("60.00", True), ("60.01", False),
 ])
 def test_price_bounds(price, ok):
     assert check_price_range(prices([(D2, "A", "1", price)]), Q).passed is ok
@@ -56,7 +56,7 @@ def test_known_free_items_may_be_zero_but_nothing_else():
     assert check_price_range(prices([(D2, "A", "22759", "0.00")]), Q).passed
     assert not check_price_range(prices([(D2, "A", "22362", "0.00")]), Q).passed  # Crunchwrap
     assert not check_price_range(prices([(D2, "A", "22759", "-1.00")]), Q).passed
-    assert not check_price_range(prices([(D2, "A", "22759", "41.00")]), Q).passed
+    assert not check_price_range(prices([(D2, "A", "22759", "61.00")]), Q).passed
 
 
 # --- item counts --------------------------------------------------------------

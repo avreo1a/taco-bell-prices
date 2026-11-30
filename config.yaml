@@ -14,6 +14,26 @@ cities:
     short: ATL
     area: County        # 5 core counties + 1 Buford store in Hall (scripts/build_stores.py)
     stores_csv: data/stores/atlanta_stores.csv
+  - id: seattle
+    name: Seattle
+    short: SEA
+    area: County        # King, Snohomish, Pierce (Seattle-Tacoma-Bellevue core)
+    stores_csv: data/stores/seattle_stores.csv
+  - id: chicago
+    name: Chicago
+    short: CHI
+    area: County        # Cook + the five collar counties: DuPage, Kane, Lake, McHenry, Will
+    stores_csv: data/stores/chicago_stores.csv
+  - id: boston
+    name: Boston
+    short: BOS
+    area: County        # Suffolk, Middlesex, Norfolk, Essex
+    stores_csv: data/stores/boston_stores.csv
+  - id: la
+    name: Los Angeles
+    short: LA
+    area: County        # Los Angeles + Orange (the LA-Long Beach-Anaheim metro)
+    stores_csv: data/stores/la_stores.csv
 
 paths:
   raw_dir: data/raw            # bronze: data/raw/YYYY-MM-DD/{store_code}.json.gz (not in git)
@@ -35,13 +55,19 @@ scrape:
 quality:
   max_failed_fraction: 0.10    # fail the run if more than 10% of stores failed
   min_price_exclusive: 0.00    # prices must be > $0 ...
-  max_price: 40.00             # ... and <= $40
+  max_price: 60.00             # ... and <= $60 (LA taco party packs reach $44.99)
   item_count_tolerance: 0.30   # each store's item count within 30% of last week
   # Items that are legitimately $0.00 (free condiments). Any OTHER $0 item still fails the run.
-  # Red/Green Sauce are $0.99 at most stores but free at some, so they're allowed at $0 too.
+  # Red/Green/Mexican Pizza Sauce cost a little at most stores but are free at some, so
+  # they're allowed at $0 too. Some LA stores list straws, napkins and forks at $0
+  # (California only hands them out on request).
   free_item_ids:
     - "22738"   # Green Sauce
+    - "22749"   # Mexican Pizza Sauce
     - "22750"   # Red Sauce
+    - "550200"  # Straw
+    - "550201"  # Napkin
+    - "550202"  # Fork
     - "22759"   # Fire Sauce Packet
     - "22760"   # Hot Sauce Packet
     - "22763"   # Mild Sauce Packet

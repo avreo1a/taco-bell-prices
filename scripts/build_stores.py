@@ -10,6 +10,12 @@ Run by hand when a city is added or its stores need refreshing. Not part of the 
 --include-cities keeps stores with that mailing city even if they're outside the counties
 (one Buford store is just over the line in Hall County).
 
+--bbox SOUTH WEST NORTH EAST skips stores outside a lat/lon box before geocoding, so a big
+state (California has ~850 stores) only looks up the ones near the metro:
+
+  python scripts/build_stores.py --state CA --counties "Los Angeles" Orange \
+      --bbox 33.3 -119.0 34.9 -117.4 --out data/stores/la_stores.csv
+
 stores.csv has every store's address and coordinates but no county, so the U.S. Census
 geocoder turns each store's coordinates into a county (one request per store in the state,
 a short pause between them). The county goes in the `borough` column, which the pipeline
@@ -57,6 +63,8 @@ def main() -> int:
     p.add_argument("--counties", nargs="+", required=True, help="county names to keep")
     p.add_argument("--include-cities", nargs="*", default=[],
                    help="also keep stores with these mailing cities, whatever their county")
+    p.add_argument("--bbox", nargs=4, type=float, metavar=("SOUTH", "WEST", "NORTH", "EAST"),
+                   help="only geocode stores inside this lat/lon box (speeds up big states)")
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
     keep = {c.lower() for c in args.counties}
@@ -69,6 +77,11 @@ def main() -> int:
     usable = [r for r in rows if r["store_code"] and r["latitude"] and r["longitude"]]
     print(f"{len(rows)} {args.state.upper()} stores in {args.crawl}, "
           f"{len(rows) - len(usable)} without a store code or coordinates", file=sys.stderr)
+    if args.bbox:
+        south, west, north, east = args.bbox
+        usable = [r for r in usable if south <= float(r["latitude"]) <= north
+                  and west <= float(r["longitude"]) <= east]
+        print(f"{len(usable)} inside the bounding box", file=sys.stderr)
 
     kept = []
     for i, r in enumerate(usable, 1):

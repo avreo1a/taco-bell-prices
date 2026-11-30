@@ -26,7 +26,8 @@ Rules:
     default size.
   * Only the regular price is used. Happier Hour discounts (happierHourPrice)
     are ignored so prices don't depend on what time the scraper ran.
-  * Items that aren't purchasable or available in store are skipped.
+  * Items that aren't purchasable or available in store are skipped, and so are
+    pass-redemption items (isPassRedemptionItem): $0 rewards for a prepaid pass.
 """
 
 from datetime import date
@@ -72,6 +73,8 @@ def parse_menu(raw: dict[str, Any], store_code: str, run_date: date) -> pl.DataF
     for cat in categories:
         for product in cat.get("products") or []:
             if not _available(product, "purchasable", "isAvailableInStore"):
+                continue
+            if product.get("isPassRedemptionItem"):  # what a prepaid pass gets you, at $0
                 continue
             category = product.get("primaryCategoryCode") or cat.get("code")
             variants = product.get("variantOptions") or []

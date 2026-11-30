@@ -46,7 +46,7 @@ a:hover { color: var(--magenta); }
 }
 .brand { color: var(--text); font-weight: 700; white-space: nowrap; }
 .run-info { white-space: nowrap; }
-.city-tabs { display: flex; gap: 0; }
+.city-tabs { display: flex; flex-wrap: wrap; gap: 0; }
 .city-tabs a {
   font: 700 11px var(--mono); letter-spacing: .1em; color: var(--dim); text-decoration: none;
   border: 1px solid var(--rule); margin-left: -1px; padding: 6px 9px; min-width: 44px; text-align: center;

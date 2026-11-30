@@ -163,7 +163,7 @@ def test_real_store_file_loads():
 
 def test_config_keeps_each_city_separate():
     cfg = load_config()
-    assert [c.id for c in cfg.cities] == ["nyc", "atlanta"]
+    assert [c.id for c in cfg.cities] == ["nyc", "atlanta", "seattle", "chicago", "boston", "la"]
     nyc, atl = cfg.city("nyc").paths, cfg.city("atlanta").paths
     assert nyc.raw_dir == atl.raw_dir  # store codes are unique chain-wide
     assert len({nyc.silver_dir, atl.silver_dir}) == 2
@@ -177,3 +177,17 @@ def test_real_atlanta_store_file_loads():
     assert df["store_code"].str.len_chars().min() == 6
     counties = {"Fulton", "DeKalb", "Cobb", "Gwinnett", "Clayton", "Hall"}
     assert set(df["borough"].unique()) <= counties
+
+
+@pytest.mark.parametrize("city_id, counties", [
+    ("seattle", {"King", "Snohomish", "Pierce"}),
+    ("chicago", {"Cook", "DuPage", "Kane", "Lake", "McHenry", "Will"}),
+    ("boston", {"Suffolk", "Middlesex", "Norfolk", "Essex"}),
+    ("la", {"Los Angeles", "Orange"}),
+])
+def test_real_new_city_store_files_load(city_id, counties):
+    df = load_stores(load_config().city(city_id).paths.stores_csv)
+    assert df.height > 20
+    assert df["store_code"].str.len_chars().min() == 6
+    assert df["store_code"].n_unique() == df.height
+    assert set(df["borough"].unique()) == counties

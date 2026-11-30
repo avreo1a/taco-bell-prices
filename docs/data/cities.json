@@ -1,1 +1,1 @@
-[{"id":"nyc","name":"New York City","short":"NYC","area":"Borough"},{"id":"atlanta","name":"Atlanta","short":"ATL","area":"County"}]
+[{"id":"nyc","name":"New York City","short":"NYC","area":"Borough"},{"id":"atlanta","name":"Atlanta","short":"ATL","area":"County"},{"id":"seattle","name":"Seattle","short":"SEA","area":"County"},{"id":"chicago","name":"Chicago","short":"CHI","area":"County"},{"id":"boston","name":"Boston","short":"BOS","area":"County"},{"id":"la","name":"Los Angeles","short":"LA","area":"County"}]

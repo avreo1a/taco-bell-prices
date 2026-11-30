@@ -1,17 +1,22 @@
-# Taco Bell Prices: NYC and Atlanta
+# Taco Bell Prices: NYC, Atlanta, Seattle, Chicago, Boston, and LA
 
 Taco Bell prices aren't the same everywhere. A Crunchwrap Supreme in one part of the Bronx can
 cost more than the same Crunchwrap a few blocks away. This project collects the full menu price list from
-**every Taco Bell in New York City and metro Atlanta once a week**, keeps the history, and
+**every Taco Bell in six US metros once a week**, keeps the history, and
 publishes a free static site that shows which stores are cheapest.
 
 | City | Stores | Grouped by |
 |---|---|---|
 | New York City | 83 | Borough: Bronx, Brooklyn, Manhattan, Queens, Staten Island |
 | Metro Atlanta | 74 | County: Fulton, DeKalb, Cobb, Gwinnett, Clayton (the five core counties), plus one Buford store in Hall |
+| Seattle | 59 | County: King, Snohomish, Pierce |
+| Chicago | 169 | County: Cook plus the five collar counties (DuPage, Kane, Lake, McHenry, Will) |
+| Boston | 26 | County: Suffolk, Middlesex, Norfolk, Essex |
+| Los Angeles | 236 | County: Los Angeles, Orange |
 
 Each city is tracked separately, and stores are only ranked against stores in the same city. The
-site has an NYC / ATL switch (`?city=atlanta` links straight to Atlanta).
+site has a city switch (NYC / ATL / SEA / CHI / BOS / LA); `?city=atlanta` links straight to Atlanta,
+and the other ids are `seattle`, `chicago`, `boston`, and `la`.
 
 **Live site:** https://avreo1a.github.io/taco-bell-prices/
 
@@ -25,7 +30,7 @@ site has an NYC / ATL switch (`?city=atlanta` links straight to Atlanta).
 ```mermaid
 flowchart LR
     subgraph Actions["GitHub Actions (weekly cron)"]
-        S[stores CSVs<br/>NYC + Atlanta] --> I[ingest<br/>1 store at a time<br/>1–3s delay, retries]
+        S[stores CSVs<br/>one per city] --> I[ingest<br/>1 store at a time<br/>1–3s delay, retries]
         I --> B[(bronze<br/>raw JSON.gz)]
         B --> P[transform/parse<br/>JSON → rows]
         P --> Q{quality checks}
@@ -78,7 +83,7 @@ GitHub Actions page shows which one failed and why.
 | Check | Rule |
 |---|---|
 | Store coverage | Every store returned a menu, or it's logged by name. Fails if more than 10% of a city's stores failed (more than 8 of 83 in NYC). |
-| Price range | Every price is above $0 and at most $40. Five known-free condiments (sauce packets, breakfast salsa) are allowed at $0. Any other $0 item fails the run. |
+| Price range | Every price is above $0 and at most $60 (LA party packs reach $44.99). Known-free items (sauce packets, breakfast salsa, some sauces, and straws, napkins and forks in LA) are allowed at $0; pass-redemption rewards are dropped by the parser. Any other $0 item fails the run. |
 | Item counts | Each store's item count is within 30% of its count last week. |
 | No duplicates | No repeated (run_date, store_code, item_id). |
 
@@ -119,7 +124,7 @@ ruff check src tests
 # 3. Quick check against 3 real stores per city (writes only raw files)
 python src/pipeline.py --limit 3
 
-# 4. Full run (~7 minutes: 156 stores, 1–3 seconds apart)
+# 4. Full run (~30 minutes: ~650 stores, 1–3 seconds apart)
 python src/pipeline.py
 
 # 5. Look at the site
@@ -202,14 +207,19 @@ bigger.
   Doraville stores are always kept; one Buford store (2422 Hancock Dr) is just over the line in
   Hall County, so Hall shows up as a sixth county with one store. Each store's county
   comes from the U.S. Census geocoder, using the store's coordinates. It is stored in the
-  `borough` column so both cities share one schema.
+  `borough` column so every city shares one schema.
+- **The other metros follow the same idea**: a few core counties, so stores can be grouped and
+  there are enough of them to compare. Seattle is King, Snohomish, and Pierce. Chicago is Cook
+  plus the five collar counties. Boston is Suffolk, Middlesex, Norfolk, and Essex (only 26 stores;
+  Massachusetts has few Taco Bells). LA is Los Angeles plus Orange County.
 
 ## Adding a city
 
 1. Build its store list from the nationwide crawl in `stores.csv`:
    `python scripts/build_stores.py --state GA --counties Fulton DeKalb Cobb Gwinnett Clayton
    --include-cities Buford Duluth Doraville --out data/stores/atlanta_stores.csv`. It adds each
-   store's county from the Census geocoder and keeps the ones you asked for.
+   store's county from the Census geocoder and keeps the ones you asked for. For a big state,
+   add `--bbox SOUTH WEST NORTH EAST` so only stores near the metro are geocoded.
 2. Add it under `cities:` in `config.yaml`, with an id, a name, a short label, and what its area
    column means (`Borough`, `County`, ...).
 3. Optionally add a map center, area abbreviations, and neighborhood names to `CITIES` in
@@ -219,8 +229,8 @@ bigger.
 
 _To be filled in after a few weeks of data._
 
-- Cheapest basket in NYC / Atlanta:
-- Priciest basket in NYC / Atlanta:
+- Cheapest basket in each city:
+- Priciest basket in each city:
 - Biggest price gap for a single item:
 - Borough / county with the widest spread:
 - How often prices change week to week:

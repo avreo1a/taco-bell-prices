@@ -75,6 +75,16 @@ def test_skips_unavailable_and_unpriced_items():
     assert df["item_id"].to_list() == ["1", "5S"]
 
 
+def test_skips_pass_redemption_items():
+    # A Joliet store lists "Nacho fries pass" rewards at $0: not something you can buy.
+    raw = {"menuProductCategories": [{"code": "nacho-fries-pass", "products": [
+        {"code": "27236", "name": "Nacho Fries and Nacho Cheese Sauce",
+         "isPassRedemptionItem": True, "price": {"value": 0}},
+        {"code": "1", "name": "Ok", "isPassRedemptionItem": False, "price": {"value": 1.5}},
+    ]}]}
+    assert parse_menu(raw, "026719", RUN_DATE)["item_id"].to_list() == ["1"]
+
+
 def test_category_falls_back_to_listing_category():
     raw = {"menuProductCategories": [{"code": "tacos", "products": [
         {"code": "1", "name": "Taco", "price": {"value": 2}}]}]}

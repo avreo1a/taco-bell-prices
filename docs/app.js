@@ -38,6 +38,9 @@ const ATL_HOOD = {
   30329: "Buford Highway", 30331: "Southwest Atlanta", 30342: "Sandy Springs",
 };
 
+// Suburban stores are named by their own city; stores in the main city fall back to the street.
+function suburb(main) { return (s) => (s.city && s.city !== main ? s.city : null); }
+
 // Per-city settings. `areas` lists the site's area tabs (the `borough` column) in display order.
 const CITIES = {
   nyc: {
@@ -49,6 +52,26 @@ const CITIES = {
     state: "GA", center: [33.80, -84.39], zoom: 10, tableHead: "Cnty",
     areas: { Fulton: "FUL", DeKalb: "DEK", Cobb: "COB", Gwinnett: "GWN", Clayton: "CLA", Hall: "HAL" },
     hood: (s) => (s.city && s.city !== "Atlanta" ? s.city : ATL_HOOD[s.zip] ?? null),
+  },
+  seattle: {
+    state: "WA", center: [47.55, -122.25], zoom: 9, tableHead: "Cnty",
+    areas: { King: "KNG", Snohomish: "SNO", Pierce: "PIE" },
+    hood: suburb("Seattle"),
+  },
+  chicago: {
+    state: "IL", center: [41.85, -87.95], zoom: 9, tableHead: "Cnty",
+    areas: { Cook: "COO", DuPage: "DUP", Kane: "KAN", Lake: "LAK", McHenry: "MCH", Will: "WIL" },
+    hood: suburb("Chicago"),
+  },
+  boston: {
+    state: "MA", center: [42.40, -71.10], zoom: 10, tableHead: "Cnty",
+    areas: { Suffolk: "SUF", Middlesex: "MID", Norfolk: "NOR", Essex: "ESX" },
+    hood: suburb("Boston"),
+  },
+  la: {
+    state: "CA", center: [33.95, -118.15], zoom: 9, tableHead: "Cnty",
+    areas: { "Los Angeles": "LA", Orange: "OC" },
+    hood: suburb("Los Angeles"),
   },
 };
 const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "Area", areas: {}, hood: () => null };
