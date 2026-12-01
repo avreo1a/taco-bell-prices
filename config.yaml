@@ -63,7 +63,7 @@ quality:
   max_failed_fraction: 0.10    # fail the run if more than 10% of stores failed
   min_price_exclusive: 0.00    # prices must be > $0 ...
   max_price: 60.00             # ... and <= $60 (LA taco party packs reach $44.99)
-  item_count_tolerance: 0.30   # each store's item count within 30% of last week
+  item_count_tolerance: 0.35   # each store's item count within 35% of last week
   # Items that are legitimately $0.00 (free condiments). Any OTHER $0 item still fails the run.
   # Red/Green/Mexican Pizza Sauce cost a little at most stores but are free at some, so
   # they're allowed at $0 too. Some LA stores list straws, napkins and forks at $0

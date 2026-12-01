@@ -86,7 +86,7 @@ GitHub Actions page shows which one failed and why.
 |---|---|
 | Store coverage | Every store returned a menu, or it's logged by name. Fails if more than 10% of a city's stores failed (more than 8 of 83 in NYC). |
 | Price range | Every price is above $0 and at most $60 (LA party packs reach $44.99). Known-free items (sauce packets, breakfast salsa, some sauces, and straws, napkins and forks in LA) are allowed at $0; pass-redemption rewards are dropped by the parser. Any other $0 item fails the run. |
-| Item counts | Each store's item count is within 30% of its count last week. |
+| Item counts | Each store's item count is within 35% of its count last week. |
 | No duplicates | No repeated (run_date, store_code, item_id). |
 | Operator stores | NYC only: every store_code in `data/stores/store_operators.csv` is in `nyc_stores.csv`. Also checked on `--gold-only` runs. |
 

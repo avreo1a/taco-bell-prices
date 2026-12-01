@@ -59,14 +59,27 @@ jobs:
           files=("$dir"/*.json.gz)
           if [ ${#files[@]} -eq 0 ]; then echo "No raw files to upload."; exit 0; fi
           tag="raw-$RUN_DATE"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
-          else
-            gh release create "$tag" "${files[@]}" \
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" \
               --title "Raw menu responses $RUN_DATE" \
               --notes "Bronze layer: one gzipped JSON menu response per store, fetched $RUN_DATE." \
               --latest=false
           fi
+          for file in "${files[@]}"; do
+            attempt=1
+            delay=60
+            while ! output=$(gh release upload "$tag" "$file" --clobber 2>&1); do
+              printf '%s\n' "$output" >&2
+              if [[ "$output" != *"secondary rate limit"* || "$attempt" -ge 4 ]]; then
+                exit 1
+              fi
+              echo "GitHub secondary rate limit; retrying $file in ${delay}s (attempt $((attempt + 1))/4)."
+              sleep "$delay"
+              delay=$((delay * 2))
+              attempt=$((attempt + 1))
+            done
+            sleep 1
+          done
           echo "Uploaded ${#files[@]} files to release $tag" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit new data
