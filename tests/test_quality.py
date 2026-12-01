@@ -79,6 +79,18 @@ def test_item_counts_beyond_30_percent_fail():
     assert not r.passed and "A (100->69)" in r.detail and "B" not in r.detail.split(":")[1]
 
 
+def test_item_counts_allow_observed_34_percent_menu_growth():
+    prev = prices(store_with_n_items(D1, "A", 143))
+    now = prices(store_with_n_items(D2, "A", 191))
+    assert check_item_counts(now, prev, Q.item_count_tolerance).passed
+
+
+def test_item_counts_fail_above_configured_tolerance():
+    prev = prices(store_with_n_items(D1, "A", 143))
+    now = prices(store_with_n_items(D2, "A", 194))
+    assert not check_item_counts(now, prev, Q.item_count_tolerance).passed
+
+
 def test_item_counts_ignore_new_stores():
     prev = prices(store_with_n_items(D1, "A", 10))
     now = prices(store_with_n_items(D2, "A", 10) + store_with_n_items(D2, "NEW", 1))
