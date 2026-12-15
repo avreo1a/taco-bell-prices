@@ -63,38 +63,51 @@ def test_known_free_items_may_be_zero_but_nothing_else():
 # --- item counts --------------------------------------------------------------
 
 def test_item_counts_skip_first_run():
-    assert check_item_counts(prices(store_with_n_items(D2, "A", 5)), prices([]), 0.3).passed
+    assert check_item_counts(prices(store_with_n_items(D2, "A", 5)), prices([]), 0.3, 0.0).passed
 
 
 def test_item_counts_within_30_percent_pass():
     prev = prices(store_with_n_items(D1, "A", 100))
-    assert check_item_counts(prices(store_with_n_items(D2, "A", 70)), prev, 0.3).passed
-    assert check_item_counts(prices(store_with_n_items(D2, "A", 130)), prev, 0.3).passed
+    assert check_item_counts(prices(store_with_n_items(D2, "A", 70)), prev, 0.3, 0.0).passed
+    assert check_item_counts(prices(store_with_n_items(D2, "A", 130)), prev, 0.3, 0.0).passed
 
 
 def test_item_counts_beyond_30_percent_fail():
     prev = prices(store_with_n_items(D1, "A", 100) + store_with_n_items(D1, "B", 100))
     now = prices(store_with_n_items(D2, "A", 69) + store_with_n_items(D2, "B", 100))
-    r = check_item_counts(now, prev, 0.3)
+    r = check_item_counts(now, prev, 0.3, 0.0)
     assert not r.passed and "A (100->69)" in r.detail and "B" not in r.detail.split(":")[1]
 
 
 def test_item_counts_allow_observed_34_percent_menu_growth():
     prev = prices(store_with_n_items(D1, "A", 143))
     now = prices(store_with_n_items(D2, "A", 191))
-    assert check_item_counts(now, prev, Q.item_count_tolerance).passed
+    assert check_item_counts(now, prev, Q.item_count_tolerance, 0.0).passed
 
 
 def test_item_counts_fail_above_configured_tolerance():
     prev = prices(store_with_n_items(D1, "A", 143))
     now = prices(store_with_n_items(D2, "A", 194))
-    assert not check_item_counts(now, prev, Q.item_count_tolerance).passed
+    assert not check_item_counts(now, prev, Q.item_count_tolerance, 0.0).passed
 
 
 def test_item_counts_ignore_new_stores():
     prev = prices(store_with_n_items(D1, "A", 10))
     now = prices(store_with_n_items(D2, "A", 10) + store_with_n_items(D2, "NEW", 1))
-    assert check_item_counts(now, prev, 0.3).passed
+    assert check_item_counts(now, prev, 0.3, 0.0).passed
+
+
+def test_item_counts_allow_a_few_changed_stores_but_still_name_them():
+    # 20 stores: 2 changed (10%) is OK, 3 (15%) is not
+    prev = prices([r for i in range(20) for r in store_with_n_items(D1, f"S{i:02}", 10)])
+
+    def now(n_changed):
+        return prices([r for i in range(20)
+                       for r in store_with_n_items(D2, f"S{i:02}", 5 if i < n_changed else 10)])
+
+    r = check_item_counts(now(2), prev, 0.35, 0.10)
+    assert r.passed and "S00 (10->5)" in r.detail
+    assert not check_item_counts(now(3), prev, 0.35, 0.10).passed
 
 
 # --- duplicates ---------------------------------------------------------------

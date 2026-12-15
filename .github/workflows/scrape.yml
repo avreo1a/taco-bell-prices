@@ -82,7 +82,10 @@ jobs:
           done
           echo "Uploaded ${#files[@]} files to release $tag" >> "$GITHUB_STEP_SUMMARY"
 
+      # Runs even if a city failed its checks: failed cities write nothing, so this saves the
+      # cities that passed. The job is still marked failed.
       - name: Commit new data
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

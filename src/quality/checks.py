@@ -54,9 +54,11 @@ def check_price_range(prices: pl.DataFrame, cfg: QualityConfig) -> CheckResult:
 
 
 def check_item_counts(
-    current: pl.DataFrame, previous: pl.DataFrame, tolerance: float
+    current: pl.DataFrame, previous: pl.DataFrame, tolerance: float, max_changed_fraction: float
 ) -> CheckResult:
-    """Each store's item count is within `tolerance` of its count last run.
+    """Few stores' item counts moved by more than `tolerance` since last run.
+    A store or two can really run out of things (one week an LA store had no fountain drinks),
+    so those are only logged. Many stores at once means the menu format or parser broke.
     Stores with no previous run (first week, or a new store) are skipped."""
     if previous.is_empty():
         return CheckResult("item_counts", True, "no previous run to compare against")
@@ -72,7 +74,10 @@ def check_item_counts(
         detail += ": " + ", ".join(
             f"{r['store_code']} ({r['before']}->{r['now']})" for r in bad.head(10).to_dicts()
         )
-    return CheckResult("item_counts", bad.is_empty(), detail)
+    passed = bad.height <= max_changed_fraction * joined.height
+    if bad.height and passed:
+        log.warning("item counts: %s", detail)
+    return CheckResult("item_counts", passed, detail)
 
 
 def check_no_duplicates(prices: pl.DataFrame) -> CheckResult:
@@ -107,7 +112,8 @@ def run_checks(
     results = [
         check_store_coverage(expected_stores, failed_stores, cfg.max_failed_fraction),
         check_price_range(prices, cfg),
-        check_item_counts(prices, previous, cfg.item_count_tolerance),
+        check_item_counts(prices, previous, cfg.item_count_tolerance,
+                          cfg.max_changed_fraction),
         check_no_duplicates(prices),
     ]
     if operator_check is not None:
