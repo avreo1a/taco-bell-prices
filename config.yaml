@@ -75,6 +75,9 @@ scrape:
   timeout_seconds: 30
   max_attempts: 4              # 1 try + 3 retries
   backoff_seconds: 2.0         # waits 2s, 4s, 8s (plus jitter) between retries
+  # Stop the whole run (every city) after this many stores in a row fail. That means the site is
+  # down or refusing requests; the run stops and reports it instead of trying for 2 hours.
+  max_consecutive_failures: 20
 
 quality:
   max_failed_fraction: 0.10    # fail the run if more than 10% of stores failed

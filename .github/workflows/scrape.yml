@@ -12,10 +12,15 @@ on:
 
 permissions:
   contents: write   # commit data + create the raw-data release
+  issues: write     # open or update the "weekly scrape needs attention" issue
 
 concurrency:
   group: scrape
   cancel-in-progress: false
+
+env:
+  ISSUE_LABEL: scrape-failure
+  ISSUE_TITLE: Weekly scrape needs attention
 
 jobs:
   scrape:
@@ -39,17 +44,59 @@ jobs:
       - name: Set run date
         run: echo "RUN_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
 
+      # The log is also saved to a file, so a failure's reason can go into the issue below.
       - name: Run pipeline
+        id: pipeline
         env:
           REPLACE: ${{ inputs.replace }}
         run: |
+          set -o pipefail
           args=(--date "$RUN_DATE")
           if [ "$REPLACE" = "true" ]; then args+=(--replace); fi
-          python src/pipeline.py "${args[@]}"
+          python src/pipeline.py "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/pipeline.log"
 
-      # Raw responses are too big for git, so they go on a release instead.
-      # Runs even if the pipeline failed, so the raw data is there to debug.
+      # Runs even if a city failed its checks: failed cities write nothing, so this saves the
+      # cities that passed (the job is still marked failed). Runs before the raw upload, so a
+      # slow or failing upload can't stop the data from being saved.
+      # Output saved=true only when a commit reached the remote.
+      - name: Commit new data
+        id: commit
+        if: ${{ !cancelled() }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/silver docs/data
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
+            echo "saved=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "data: weekly prices $RUN_DATE"
+          # Someone may have pushed while the scrape ran: rebase onto it, then push.
+          # 1 try + up to 3 retries.
+          for attempt in 1 2 3 4; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then
+              echo "saved=true" >> "$GITHUB_OUTPUT"
+              echo "Committed data for $RUN_DATE (push attempt $attempt)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            git rebase --abort 2> /dev/null || true
+            if [ "$attempt" -lt 4 ]; then
+              echo "Push failed (attempt $attempt of 4); retrying in $((attempt * 15))s." >&2
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "saved=false" >> "$GITHUB_OUTPUT"
+          echo "::error::Couldn't push the data commit after 4 attempts."
+          exit 1
+
+      # Raw responses are too big for git, so they go on a release instead: one .tar.gz of
+      # data/raw/<date>/ (one gzipped JSON per store) per run, not ~700 separate uploads.
+      # Runs even if the pipeline failed or timed out, so the raw data is there to debug.
       - name: Upload raw responses to release raw-${{ env.RUN_DATE }}
+        id: upload
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,49 +106,90 @@ jobs:
           files=("$dir"/*.json.gz)
           if [ ${#files[@]} -eq 0 ]; then echo "No raw files to upload."; exit 0; fi
           tag="raw-$RUN_DATE"
+          bundle="$RUNNER_TEMP/raw-$RUN_DATE.tar.gz"
+          tar -czf "$bundle" -C data/raw "$RUN_DATE"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" \
               --title "Raw menu responses $RUN_DATE" \
-              --notes "Bronze layer: one gzipped JSON menu response per store, fetched $RUN_DATE." \
+              --notes "Bronze layer: raw-$RUN_DATE.tar.gz holds $RUN_DATE/{store_code}.json.gz, one gzipped JSON menu response per store. Extract with: tar -xzf raw-$RUN_DATE.tar.gz -C data/raw" \
               --latest=false
           fi
-          for file in "${files[@]}"; do
-            attempt=1
-            delay=60
-            while ! output=$(gh release upload "$tag" "$file" --clobber 2>&1); do
-              printf '%s\n' "$output" >&2
-              if [[ "$output" != *"secondary rate limit"* || "$attempt" -ge 4 ]]; then
-                exit 1
-              fi
-              echo "GitHub secondary rate limit; retrying $file in ${delay}s (attempt $((attempt + 1))/4)."
-              sleep "$delay"
-              delay=$((delay * 2))
-              attempt=$((attempt + 1))
-            done
-            sleep 1
+          for attempt in 1 2 3; do
+            if gh release upload "$tag" "$bundle" --clobber; then
+              echo "Uploaded ${#files[@]} raw files as $(basename "$bundle") ($(du -h "$bundle" | cut -f1)) to release $tag" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Upload failed (attempt $attempt of 3)." >&2
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 30)); fi
           done
-          echo "Uploaded ${#files[@]} files to release $tag" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
-      # Runs even if a city failed its checks: failed cities write nothing, so this saves the
-      # cities that passed. The job is still marked failed.
-      - name: Commit new data
-        if: ${{ !cancelled() }}
+      # Open an issue (or comment on the one already open) when the run failed, was cancelled
+      # or timed out, or didn't save any new data.
+      - name: Report problems in an issue
+        if: ${{ always() && (failure() || cancelled() || steps.commit.outputs.saved != 'true') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+          JOB_STATUS: ${{ job.status }}
+          PIPELINE: ${{ steps.pipeline.outcome }}
+          COMMIT: ${{ steps.commit.outcome }}
+          SAVED: ${{ steps.commit.outputs.saved }}
+          UPLOAD: ${{ steps.upload.outcome }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/silver docs/data
-          if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
-          git commit -m "data: weekly prices $RUN_DATE"
-          git push
+          log="$RUNNER_TEMP/pipeline.log"
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "### Weekly scrape ${RUN_DATE:-(no run date)}: $JOB_STATUS"
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo "| Step | Result |"
+            echo "|---|---|"
+            echo "| Pipeline | ${PIPELINE:-not run} |"
+            echo "| Commit new data | ${COMMIT:-not run} (new data saved: ${SAVED:-no}) |"
+            echo "| Raw upload | ${UPLOAD:-not run} |"
+            echo
+            if [ -s "$log" ]; then
+              echo "<details><summary>Errors and failed checks from the pipeline log</summary>"
+              echo
+              echo '```text'
+              grep -E "ERROR|\[FAIL\]|Traceback|Error:" "$log" | tail -n 40 || true
+              echo '```'
+              echo "</details>"
+              echo
+              echo "<details><summary>Last 30 lines of the pipeline log</summary>"
+              echo
+              echo '```text'
+              tail -n 30 "$log"
+              echo '```'
+              echo "</details>"
+            else
+              echo "The pipeline didn't write a log (it didn't start, or the run was cancelled first)."
+            fi
+          } > "$body"
 
-  # Publish the site with this week's data. Runs even if one city failed its checks (the cities
-  # that passed were committed above), but not if the run was cancelled. pages.yml runs the tests
-  # and site checks again and deploys only if they all pass.
-  deploy-site:
-    needs: scrape
-    if: ${{ !cancelled() }}
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
+          gh label create "$ISSUE_LABEL" --color B60205 \
+            --description "Opened by the weekly scrape workflow" --force > /dev/null
+          number=$(gh issue list --state open --label "$ISSUE_LABEL" --limit 1 \
+                     --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file "$body"
+            echo "Updated issue #$number" >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh issue create --title "$ISSUE_TITLE" --label "$ISSUE_LABEL" --body-file "$body"
+            echo "Opened an issue: $ISSUE_TITLE" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # A run where every step passed and new data was pushed closes the open issue.
+      - name: Close the "needs attention" issue
+        if: ${{ success() && steps.commit.outputs.saved == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          number=$(gh issue list --state open --label "$ISSUE_LABEL" --limit 1 \
+                     --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then echo "No open issue to close."; exit 0; fi
+          gh issue close "$number" --comment "Fixed: the weekly scrape for $RUN_DATE passed and saved new data. $RUN_URL"
+          echo "Closed issue #$number" >> "$GITHUB_STEP_SUMMARY"

@@ -48,7 +48,7 @@ flowchart LR
 
 | Layer | What it holds | Where it lives |
 |---|---|---|
-| **Bronze** | Each store's menu response exactly as the server sent it, gzipped | `data/raw/YYYY-MM-DD/{store_code}.json.gz` locally; a **GitHub Release** `raw-YYYY-MM-DD` online |
+| **Bronze** | Each store's menu response exactly as the server sent it, gzipped | `data/raw/YYYY-MM-DD/{store_code}.json.gz` locally; online as one `raw-YYYY-MM-DD.tar.gz` on the **GitHub Release** `raw-YYYY-MM-DD` |
 | **Silver** | One row per (run_date, store, item) with the regular price | `data/silver/{city}/run_date=YYYY-MM-DD/prices.parquet`, committed to git, never overwritten |
 | **Gold** | Summary tables, rebuilt every run from all of silver | `data/warehouse_{city}.duckdb` locally, and exported to `docs/data/{city}/*.json` |
 
@@ -196,6 +196,14 @@ any check fails it exits 1, nothing deploys, and GitHub Pages keeps the last goo
 If the site doesn't update after a weekly run, open the weekly run in **Actions** and check its
 `deploy-site` job: a failed test or site check there stops the deploy on purpose.
 
+**When a run needs attention:** if a weekly run fails, is cancelled or times out, or saves no new
+data, it opens an issue titled "Weekly scrape needs attention" (label `scrape-failure`) with the
+failed checks and the end of the pipeline log. Later problems are added to that issue as
+comments while it's open, and the next run that passes and saves new data closes it. If 20 stores
+in a row fail (`scrape.max_consecutive_failures`), the run stops sending requests for every city
+and reports it, instead of running into the 2-hour limit. The data is committed before the raw
+upload, and the push rebases onto anything pushed in the meantime (up to 3 retries).
+
 Note: GitHub pauses scheduled workflows in repos with no activity for 60 days. The weekly data
 commit counts as activity, so this only matters if runs keep failing for two months.
 
@@ -223,7 +231,7 @@ one table.
 
 **Why raw responses on Releases instead of git?** Each response is ~730 KB (45 KB gzipped), so
 83 stores is ~4 MB a week. That would bloat the repo forever. A weekly Release keeps every
-raw file downloadable, so silver can always be rebuilt from bronze, without making every clone
+raw file downloadable (one `.tar.gz` per week: `tar -xzf raw-YYYY-MM-DD.tar.gz -C data/raw`), so silver can always be rebuilt from bronze, without making every clone
 bigger.
 
 **Other choices**

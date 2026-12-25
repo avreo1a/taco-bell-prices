@@ -21,7 +21,7 @@ import polars as pl
 from config import DEFAULT_CONFIG, City, Config, load_config
 from export.to_json import export_site_data, write_city_index
 from ingest.client import MenuClient
-from ingest.scrape import load_stores, raw_path, scrape_all
+from ingest.scrape import FailureStreak, load_stores, raw_path, scrape_all
 from quality.checks import CheckResult, DataQualityError, check_operator_stores, run_checks
 from reference.operators import load_operators
 from transform.gold import build_gold
@@ -123,8 +123,10 @@ def gold_only(cfg: Config, city: City, run_date: date | None) -> int:
     return 0
 
 
-def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) -> int:
-    """scrape -> silver -> quality -> gold -> export for one city. Returns an exit code."""
+def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace,
+             streak: FailureStreak | None = None) -> int:
+    """scrape -> silver -> quality -> gold -> export for one city. Returns an exit code.
+    `streak` is shared by every city: once it trips, no city sends more requests."""
     paths = city.paths
     title = f"{city.name} Taco Bell prices: {run_date}"
     all_stores = load_stores(paths.stores_csv)
@@ -135,10 +137,13 @@ def run_city(cfg: Config, city: City, run_date: date, args: argparse.Namespace) 
     # 1. Bronze
     failed: dict[str, str] = {}
     if not args.skip_scrape:
-        result = scrape_all(codes, run_date, paths.raw_dir, MenuClient(cfg.scrape))
+        result = scrape_all(codes, run_date, paths.raw_dir, MenuClient(cfg.scrape), streak)
         failed.update(result.failed)
         log.info("[%s] scrape done: %d new, %d already on disk, %d failed", city.id,
                  len(result.succeeded), len(result.skipped), len(result.failed))
+        if result.not_tried:
+            log.error("[%s] %d stores not tried: the scrape was stopped after %d failures in "
+                      "a row", city.id, len(result.not_tried), streak.count if streak else 0)
     for code in codes:
         if code not in failed and not raw_path(paths.raw_dir, run_date, code).exists():
             failed[code] = "no raw file"
@@ -198,7 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.gold_only:
         codes = {c.id: gold_only(cfg, c, args.date) for c in cities}
     else:
-        codes = {c.id: run_city(cfg, c, run_date, args) for c in cities}
+        streak = FailureStreak(limit=cfg.scrape.max_consecutive_failures)
+        codes = {c.id: run_city(cfg, c, run_date, args, streak) for c in cities}
+        if streak.tripped:
+            log.error("the scrape was stopped early: %d stores in a row failed (last error: %s)",
+                      streak.count, streak.last_error)
     if not args.limit:
         path = write_city_index(cfg.cities, cfg.export_root)
         log.info("wrote %s", path)
