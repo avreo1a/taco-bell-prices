@@ -8,7 +8,7 @@ import pytest
 
 from config import load_config
 from ingest.client import FetchError, MenuClient
-from ingest.scrape import load_raw, load_stores, raw_path, scrape_all
+from ingest.scrape import FailureStreak, load_raw, load_stores, raw_path, scrape_all
 
 RUN_DATE = date(2026, 11, 28)
 
@@ -193,3 +193,53 @@ def test_real_new_city_store_files_load(city_id, counties):
     assert df["store_code"].str.len_chars().min() == 6
     assert df["store_code"].n_unique() == df.height
     assert set(df["borough"].unique()) == counties
+
+
+# --- stopping after many failures in a row -----------------------------------
+
+def test_stops_after_too_many_failures_in_a_row(tmp_path):
+    codes = [f"S{i:02d}" for i in range(10)]
+    client = FakeClient(bad=set(codes))
+    streak = FailureStreak(limit=3)
+    result = scrape_all(codes, RUN_DATE, tmp_path, client, streak)
+    assert client.fetched == codes[:3]                # no request after the 3rd failure
+    assert streak.tripped
+    assert result.not_tried == codes[3:]
+    assert set(result.failed) == set(codes)            # every store is accounted for
+    assert result.failed["S05"].startswith("not tried: scrape stopped after 3")
+
+
+def test_a_success_resets_the_streak(tmp_path):
+    codes = ["A", "B", "C", "D", "E"]
+    client = FakeClient(bad={"A", "B", "D", "E"})      # C works, so never 3 in a row
+    streak = FailureStreak(limit=3)
+    scrape_all(codes, RUN_DATE, tmp_path, client, streak)
+    assert client.fetched == codes and not streak.tripped
+
+
+def test_streak_is_shared_across_cities(tmp_path):
+    streak = FailureStreak(limit=2)
+    scrape_all(["A", "B"], RUN_DATE, tmp_path, FakeClient(bad={"A", "B"}), streak)
+    second_city = FakeClient()
+    result = scrape_all(["C", "D"], RUN_DATE, tmp_path, second_city, streak)
+    assert second_city.fetched == [] and result.not_tried == ["C", "D"]
+
+
+def test_stores_already_on_disk_are_kept_after_a_stop(tmp_path):
+    scrape_all(["A"], RUN_DATE, tmp_path, FakeClient())
+    streak = FailureStreak(limit=1)
+    streak.failure("boom")
+    result = scrape_all(["A", "B"], RUN_DATE, tmp_path, FakeClient(), streak)
+    assert result.skipped == ["A"] and result.not_tried == ["B"]
+
+
+def test_limit_zero_never_stops(tmp_path):
+    codes = [f"S{i}" for i in range(30)]
+    client = FakeClient(bad=set(codes))
+    scrape_all(codes, RUN_DATE, tmp_path, client, FailureStreak(limit=0))
+    assert client.fetched == codes
+
+
+def test_config_sets_the_stop_limit():
+    from config import load_config
+    assert load_config().scrape.max_consecutive_failures == 20

@@ -34,6 +34,38 @@ class ScrapeResult:
     succeeded: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # already on disk from an earlier try
     failed: dict[str, str] = field(default_factory=dict)  # store_code -> error
+    not_tried: list[str] = field(default_factory=list)  # left out after the scrape was stopped
+
+
+@dataclass
+class FailureStreak:
+    """Stops the whole scrape after `limit` stores in a row fail (after their retries).
+
+    That many failures back to back means the site is down or refusing our requests, not that
+    20 stores closed. Carrying on would only send hundreds more requests and run into the job's
+    time limit. One streak is shared by every city in a run, so once it trips, no more requests
+    are sent for any city. It never changes how requests are made; it only stops sending them.
+    """
+    limit: int
+    count: int = 0
+    last_error: str = ""
+    tripped: bool = False
+
+    def success(self) -> None:
+        self.count = 0
+
+    def failure(self, error: str) -> None:
+        self.count += 1
+        self.last_error = error
+        if self.limit > 0 and self.count >= self.limit and not self.tripped:
+            self.tripped = True
+            log.error("stopping the scrape: %d stores in a row failed (last error: %s). The "
+                      "site may be down or refusing requests, so no more stores will be tried "
+                      "this run.", self.count, error)
+
+    @property
+    def reason(self) -> str:
+        return f"not tried: scrape stopped after {self.count} stores in a row failed"
 
 
 def load_stores(csv_path: Path) -> pl.DataFrame:
@@ -72,11 +104,14 @@ def load_raw(path: Path) -> dict[str, Any]:
 
 
 def scrape_all(
-    store_codes: list[str], run_date: date, raw_dir: Path, client: Fetcher
+    store_codes: list[str], run_date: date, raw_dir: Path, client: Fetcher,
+    streak: FailureStreak | None = None,
 ) -> ScrapeResult:
     """Fetch stores one at a time. Stores already saved for run_date are skipped,
-    so re-running after a crash only fetches what's missing."""
+    so re-running after a crash only fetches what's missing. If `streak` trips, the stores
+    not fetched yet are marked failed without sending any request."""
     result = ScrapeResult(total=len(store_codes))
+    streak = streak or FailureStreak(limit=0)
     fetched_any = False
 
     for i, code in enumerate(store_codes, 1):
@@ -84,16 +119,22 @@ def scrape_all(
         if path.exists():
             result.skipped.append(code)
             continue
+        if streak.tripped:
+            result.failed[code] = streak.reason
+            result.not_tried.append(code)
+            continue
         if fetched_any:
             client.polite_pause()
         fetched_any = True
         try:
             save_raw(path, client.fetch_menu(code))
             result.succeeded.append(code)
+            streak.success()
         except Exception as e:  # one bad store must not stop the run
             result.failed[code] = str(e)
             log.error("store %s failed: %s", code, e)
-        if i % 10 == 0 or i == len(store_codes):
+            streak.failure(str(e))
+        if (i % 10 == 0 or i == len(store_codes)) and not streak.tripped:
             log.info("scraped %d/%d stores (%d failed)", i, len(store_codes), len(result.failed))
 
     return result

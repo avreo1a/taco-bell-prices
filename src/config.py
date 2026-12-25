@@ -39,6 +39,7 @@ class ScrapeConfig:
     timeout_seconds: float
     max_attempts: int
     backoff_seconds: float
+    max_consecutive_failures: int = 20   # stop the whole scrape after this many in a row; 0 = never
 
 
 @dataclass(frozen=True)
@@ -115,6 +116,7 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
         timeout_seconds=float(s["timeout_seconds"]),
         max_attempts=int(s["max_attempts"]),
         backoff_seconds=float(s["backoff_seconds"]),
+        max_consecutive_failures=int(s.get("max_consecutive_failures", 20)),
     )
 
     q = raw["quality"]
