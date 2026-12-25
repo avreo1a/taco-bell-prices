@@ -81,11 +81,25 @@ const CITIES = {
 };
 const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "Area", areas: {}, hood: () => null };
 
-// Map dot ramp: hot magenta (cheap) -> electric purple (pricey).
-const RAMP_LO = [255, 45, 149], RAMP_HI = [130, 80, 255];
+// Map colors: five price bands (fifths of the stores, cheapest first). The two ends keep the
+// site's pink and purple; the middle band is the paper color so it reads on the dark map, and
+// neighbouring bands differ in lightness as well as hue.
+const BANDS = ["#ff2d95", "#ff9ccd", "#ece8e1", "#c6adff", "#8a5cff"];
+const MISSING_RING = "#8c8696";
+const LIST_STEP = 20;      // rows shown at a time on small screens
 
-const state = { city: "", measure: BASKET, borough: "", operator: "", sortKey: "rank", sortDir: 1, active: null };
+const state = { city: "", measure: BASKET, borough: "", operator: "", search: "", sortKey: "rank", sortDir: 1,
+  active: null, listAll: false, changesAll: false };
+const narrow = matchMedia("(max-width: 860px)");
 let data, map, markers = {}, city = FALLBACK_CITY;
+
+// Leaflet is only fetched once the map scrolls near the screen (lazyMap below).
+const LEAFLET = {
+  css: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
+  cssHash: "sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==",
+  js: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+  jsHash: "sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==",
+};
 
 // ---------- helpers ----------
 
@@ -99,6 +113,15 @@ function el(tag, attrs = {}, ...children) {
   for (const c of children) if (c != null) node.append(c);
   return node;
 }
+
+/** A GoatCounter event (no-op if GoatCounter didn't load, e.g. blocked). */
+function track(path, title) {
+  const gc = window.goatcounter;
+  if (gc && typeof gc.count === "function") gc.count({ path, title: title ?? path, event: true });
+}
+
+/** The generated page for a store (built by src/build_site.py). */
+const storeHref = (s) => `${state.city}/store/${encodeURIComponent(s.store_code)}/`;
 
 const clean = (name) => name.replace(/[®™©]/g, "").replace(/\s+/g, " ").trim();
 const hood = (s) => city.hood(s);
@@ -203,16 +226,31 @@ function currentRows() {
   return rows;
 }
 
+/** Price bands for the map, legend and list dots. Up to five bands, each a fifth of the priced
+ *  stores; band edges are real prices, and stores with the same price always share a band. */
 function scaleFor(rows) {
-  const vals = rows.map((r) => r.value).filter((v) => v != null);
-  const min = Math.min(...vals), max = Math.max(...vals);
-  const t = (v) => (max === min ? 0.5 : (v - min) / (max - min));
-  const color = (v) => {
-    const k = t(v);
-    return `rgb(${RAMP_LO.map((a, i) => Math.round(a + (RAMP_HI[i] - a) * k)).join(",")})`;
-  };
-  const radius = (v) => 4 + 7 * t(v);
-  return { min, max, count: vals.length, color, radius };
+  const vals = rows.map((r) => r.value).filter((v) => v != null).sort((a, b) => a - b);
+  const min = vals[0], max = vals[vals.length - 1];
+  const distinct = [...new Set(vals)];
+  // Upper edge of each band: the price at each fifth of the sorted list.
+  let uppers;
+  if (distinct.length <= BANDS.length) uppers = distinct;
+  else {
+    uppers = [];
+    for (let i = 1; i <= BANDS.length; i++) {
+      const v = vals[Math.min(vals.length - 1, Math.ceil((i * vals.length) / BANDS.length) - 1)];
+      if (!uppers.length || v > uppers[uppers.length - 1]) uppers.push(v);
+    }
+  }
+  // Spread the colors over however many bands there are, keeping both ends.
+  const colors = uppers.length === 1 ? [BANDS[2]]
+    : uppers.map((_, i) => BANDS[Math.round((i * (BANDS.length - 1)) / (uppers.length - 1))]);
+  const band = (v) => { const i = uppers.findIndex((u) => v <= u); return i < 0 ? uppers.length - 1 : i; };
+  const bands = uppers.map((u, i) => {
+    const lower = i === 0 ? min : vals.find((v) => v > uppers[i - 1]);
+    return { lo: lower, hi: u, color: colors[i], n: vals.filter((v) => v >= lower && v <= u).length };
+  });
+  return { min, max, count: vals.length, bands, color: (v) => colors[band(v)] };
 }
 
 // ---------- menu board ----------
@@ -222,10 +260,10 @@ function renderBoard(rows) {
   const scope = [state.borough || cityShort(), opLabel()].filter(Boolean).join(" · ");
   if (!priced.length) {
     countTo($("#h-lo"), null); countTo($("#h-hi"), null);
-    $("#h-lo-where").textContent = "nowhere.";
-    $("#h-hi-where").textContent = state.borough ? `Not in ${state.borough}.` : "Nobody sells it.";
-    $("#quip").textContent = `Try a different item. Or a different ${areaWord()}. Or a different dream.`;
-    $("#r-lo").replaceChildren(); $("#r-hi").replaceChildren();
+    $("#h-lo-where").textContent = state.borough ? `Not sold in ${state.borough}.` : "Not sold here.";
+    $("#h-hi-where").textContent = "";
+    $("#quip").textContent = `No store ${state.borough ? `in ${state.borough} ` : ""}sells this. Try another item or ${areaWord()}.`;
+    for (const id of ["#r-lo", "#r-hi", "#r-both"]) $(id).replaceChildren();
     $("#status").textContent = `${measureLabel()}: no prices in ${scope}.`;
     return;
   }
@@ -238,7 +276,7 @@ function renderBoard(rows) {
   let loWhere = where(lo), hiWhere = where(hi);
   if (loWhere === hiWhere && !sameSpot) { loWhere = `on ${lo.street}`; hiWhere = `on ${hi.street}`; }
   $("#h-lo-where").textContent = `${loWhere}.`;
-  $("#h-hi-where").textContent = sameSpot ? "Also there. Only store." : `${hiWhere}.`;
+  $("#h-hi-where").textContent = sameSpot ? "Same store. It's the only one." : `${hiWhere}.`;
 
   $("#quip").replaceChildren(...quip(lo, hi, diff, priced.length));
   $("#status").textContent =
@@ -247,41 +285,66 @@ function renderBoard(rows) {
 
   receipt($("#r-lo"), lo, "cheap", scope);
   receipt($("#r-hi"), hi, "pricey", scope);
+  receiptCompare($("#r-both"), lo, hi);
 }
 
 function quip(lo, hi, diff, n) {
   const d = el("strong", { text: fmt(diff) });
-  if (n === 1) return ["One store sells this. No haggling."];
-  if (diff === 0) return [`Same price at all ${n} stores. Enjoy the rare peace.`];
+  if (n === 1) return ["Only one store sells this."];
+  if (diff === 0) return [`Same price at all ${n} stores.`];
   if (state.measure === BASKET) {
     const extra = data.meta.basket
-      .map((b, i) => ({ label: basketLine(lo, b, i).name, p: basketLine(lo, b, i).p }))
+      .map((b, i) => basketLine(lo, b, i))
       .filter((x) => x.p != null && x.p <= diff)
       .sort((a, b) => b.p - a.p)[0];
     const tail = extra
-      ? ` That's a whole extra ${extra.label}.`
-      : ` That's ${Math.round((100 * diff) / lo.value)}% more for the same bag.`;
-    return [`Same ${data.meta.basket.length} items. `, d, ` apart.${tail}`];
+      ? ` Enough for another ${extra.name}.`
+      : ` That's ${Math.round((100 * diff) / lo.value)}% more for the same order.`;
+    return [`Same ${data.meta.basket.length} items, `, d, ` apart.${tail}`];
   }
-  const name = measureLabel();
-  if (lo.borough === hi.borough) return [`Same ${name}. Same ${areaWord()}. Still `, d, " difference."];
-  return [`Same ${name}. Different ${areaWord()}. `, d, " difference."];
+  return [`Same ${measureLabel()}, `, d, ` apart${lo.borough === hi.borough ? `, both in ${lo.borough}` : ""}.`];
+}
+
+/** Lines on a receipt: the basket's five items, or the one chosen item. */
+function receiptLines(s) {
+  return state.measure === BASKET
+    ? data.meta.basket.map((b, i) => basketLine(s, b, i))
+    : [{ name: measureLabel(), p: s.value }];
+}
+
+const shortDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" });
+
+/** Phones: one receipt, cheapest and priciest side by side. Basket items are compared by slot,
+ *  so a stand-in drink lines up with the drink it replaces. */
+function receiptCompare(box, lo, hi) {
+  const a = receiptLines(lo), b = receiptLines(hi);
+  const cell = (l, cls) => el("span", { class: `p ${cls}${l.p == null ? " na" : ""}`, text: l.p == null ? "N/A" : num(l.p) });
+  const who = (k, cls, s) => [el("span", { class: `k ${cls}`, text: k }),
+    el("span", { class: "v" }, el("a", { href: storeHref(s), text: s.street }), ` · ${(hood(s) ?? s.city ?? s.borough)}`)];
+  box.replaceChildren(
+    el("div", { class: "r-center r-bold", text: "Same order, two stores" }),
+    el("div", { class: "r-center r-dim", text: `${shortDate(data.meta.run_date)}  ·  ${state.borough || cityShort()}` }),
+    el("hr", { class: "r-rule" }),
+    el("div", { class: "rc-who" }, ...who("LO", "lo", lo), ...(lo.store_code === hi.store_code ? [] : who("HI", "hi", hi))),
+    el("hr", { class: "r-rule" }),
+    el("div", { class: "rc-grid" },
+      el("span", {}), el("span", { class: "h lo", text: "Lo" }), el("span", { class: "h hi", text: "Hi" }),
+      ...a.flatMap((l, i) => [el("span", { class: "n", text: l.name }), cell(l, ""), cell(b[i], "")]),
+      el("span", { class: "n t", text: "Total" }),
+      el("span", { class: "p t lo", text: num(lo.value) }), el("span", { class: "p t hi", text: num(hi.value) })),
+    el("div", { class: "r-foot", text: "Regular menu price · tax not incl." }),
+  );
 }
 
 function receipt(box, s, kind, scope) {
-  const lines = state.measure === BASKET
-    ? data.meta.basket.map((b, i) => basketLine(s, b, i))
-    : [{ name: measureLabel(), p: s.value }];
-  const date = new Date(`${data.meta.run_date}T12:00:00`);
+  const lines = receiptLines(s);
   const total = el("span", { class: "amt", "data-val": box.querySelector(".r-total .amt")?.dataset.val ?? 0 });
-  const stamp = kind === "cheap"
-    ? `Cheapest in ${scope}. Tell no one.`
-    : `Priciest in ${scope}. Sorry.`;
+  const stamp = kind === "cheap" ? `Cheapest in ${scope}` : `Priciest in ${scope}`;
   box.replaceChildren(
-    el("div", { class: "r-center r-bold", text: `Store #${s.store_code}` }),
+    el("div", { class: "r-center r-bold" }, el("a", { href: storeHref(s), text: `Store #${s.store_code}` })),
     el("div", { class: "r-center", text: s.street.toUpperCase() }),
     el("div", { class: "r-center r-dim", text: `${(hood(s) ?? s.city ?? s.borough).toUpperCase()}, ${city.state} ${s.zip}` }),
-    el("div", { class: "r-center r-dim", text: `${date.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
+    el("div", { class: "r-center r-dim", text: `${shortDate(data.meta.run_date)}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
     // replaceChildren() would print a null child as "null", so spread an empty list instead
     ...(operatorText(s) ? [el("div", { class: "r-center r-dim",
       text: (s.ownership_type === "franchise" ? `RUN BY ${operatorText(s)}` : operatorText(s)).toUpperCase() })] : []),
@@ -312,7 +375,19 @@ function renderControls() {
     }
     select.append(group);
   }
-  select.addEventListener("change", () => { state.measure = select.value; render(); });
+  select.addEventListener("change", () => {
+    state.measure = select.value;
+    track("item-filter", `Item filter: ${measureLabel()}`);
+    render();
+  });
+
+  const search = $("#store-search");
+  let lastTracked = "";
+  search.addEventListener("input", () => { state.search = search.value; render(); });
+  search.addEventListener("change", () => {
+    const q = search.value.trim();
+    if (q && q !== lastTracked) { lastTracked = q; track("store-search", "Store search"); }
+  });
 
   if (hasOperators()) renderOperatorSelect();
 
@@ -367,6 +442,34 @@ function renderNote(rows) {
 
 // ---------- map ----------
 
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  document.head.append(el("link", { rel: "stylesheet", href: LEAFLET.css, integrity: LEAFLET.cssHash,
+    crossorigin: "anonymous", referrerpolicy: "no-referrer" }));
+  return new Promise((resolve, reject) => {
+    const s = el("script", { src: LEAFLET.js, integrity: LEAFLET.jsHash, crossorigin: "anonymous", referrerpolicy: "no-referrer" });
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("the map library didn't load"));
+    document.head.append(s);
+  });
+}
+
+/** Start the map when it comes within 300px of the screen; the rest of the page doesn't wait for it. */
+function lazyMap() {
+  const box = $("#map");
+  const start = () => loadLeaflet().then(() => {
+    box.replaceChildren();
+    initMap();
+    const rows = currentRows();
+    renderMap(rows, scaleFor(rows), true);
+  }).catch((e) => { box.replaceChildren(el("p", { class: "map-wait", text: `Couldn't load the map: ${e.message}` })); });
+  if (!("IntersectionObserver" in window)) { start(); return; }
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((en) => en.isIntersecting)) { io.disconnect(); start(); }
+  }, { rootMargin: "300px" });
+  io.observe(box);
+}
+
 function initMap() {
   map = L.map("map", { renderer: L.canvas({ tolerance: 6 }), scrollWheelZoom: true, zoomControl: true })
     .setView(city.center, city.zoom);
@@ -388,6 +491,7 @@ function tooltipFor(r) {
 }
 
 function renderMap(rows, scale, refit) {
+  if (!map) return;   // not loaded yet: lazyMap draws it when it arrives
   for (const m of Object.values(markers)) m.remove();
   markers = {};
   // missing first, then priciest (biggest) -> cheapest so small cheap dots stay clickable on top
@@ -397,7 +501,7 @@ function renderMap(rows, scale, refit) {
       ? { radius: 4, weight: 1.5, color: "#57525e", fill: false }
       : { radius: scale.radius(r.value), weight: 1, color: "#0b0a0d", fillColor: scale.color(r.value), fillOpacity: 0.92 });
     m.bindTooltip(tooltipFor(r), { className: "tip", direction: "top", offset: [0, -6] });
-    m.on("click", () => selectStore(r.store_code, "map"));
+    m.on("click", () => { track("map-click", "Map click"); selectStore(r.store_code, "map"); });
     m.addTo(map);
     markers[r.store_code] = m;
   }
@@ -449,22 +553,30 @@ function renderTable(rows, scale) {
   for (const th of document.querySelectorAll("#store-table th")) {
     th.setAttribute("aria-sort", th.dataset.key === state.sortKey ? (state.sortDir > 0 ? "ascending" : "descending") : "none");
   }
-  $("#store-table tbody").replaceChildren(...sortRows(rows).map((r) => {
+  const q = state.search.trim().toLowerCase();
+  const matches = (r) => [r.street, r.city, r.zip, r.borough, areaCode(r.borough), hood(r)]
+    .filter(Boolean).join(" ").toLowerCase().includes(q);
+  const shown = q ? rows.filter(matches) : rows;
+  $("#store-table tbody").replaceChildren(...sortRows(shown).map((r) => {
     const price = el("td", { class: "num" });
     if (r.value == null) price.append(el("span", { class: "na", text: state.measure === BASKET ? "incompl." : "not sold" }));
     else price.append(el("span", { class: "pip", style: `background:${scale.color(r.value)}`, "aria-hidden": "true" }), num(r.value));
     const tr = el("tr", { "data-code": r.store_code, tabindex: "0" },
       el("td", { class: "num", text: r.rank == null ? "—" : String(r.rank).padStart(2, "0") }),
-      el("td", { class: "street" }, r.street, el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() }),
+      el("td", { class: "street" }, el("a", { href: storeHref(r), text: r.street }), el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() }),
         operatorText(r) ? el("span", { class: "sub op", text: operatorText(r) }) : null),
       el("td", { text: areaCode(r.borough), title: r.borough }),
       price);
     if (r.store_code === state.active) tr.classList.add("active");
-    tr.addEventListener("click", () => selectStore(r.store_code, "table"));
+    tr.addEventListener("click", (e) => { if (!e.target.closest("a")) selectStore(r.store_code, "table"); });
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectStore(r.store_code, "table"); } });
     return tr;
   }));
   const missing = rows.length - have;
+  if (q) {
+    $("#list-foot").textContent = shown.length ? `${shown.length} of ${rows.length} stores match "${state.search.trim()}"` : `No store matches "${state.search.trim()}"`;
+    return;
+  }
   $("#list-foot").textContent = missing
     ? `${missing} store(s) ${state.measure === BASKET ? "missing a basket item" : "don't sell it"} · listed last`
     : "Every store accounted for";
@@ -631,7 +743,7 @@ function renderOperators() {
 function selectStore(code, from) {
   state.active = code;
   for (const tr of document.querySelectorAll("#store-table tbody tr")) tr.classList.toggle("active", tr.dataset.code === code);
-  const m = markers[code];
+  const m = map ? markers[code] : null;
   if (m) {
     if (from === "table") map.setView(m.getLatLng(), Math.max(map.getZoom(), 14));
     m.openTooltip();
@@ -686,11 +798,14 @@ function renderCityTabs(cities) {
   }));
 }
 
+let chosenIsDefault = true;
+
 async function main() {
   try {
     const cities = await getJSON("cities");
     if (!cities.length) throw new Error("no cities have data yet");
     const chosen = chooseCity(cities);
+    chosenIsDefault = chosen.id === cities[0].id;
     state.city = chosen.id;
     city = CITIES[chosen.id] ?? FALLBACK_CITY;
     renderCityTabs(cities);
@@ -714,10 +829,18 @@ async function main() {
   $("#run-info").textContent =
     `Wk of ${run.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ` +
     `${data.meta.store_count} stores · ${data.meta.item_count} items`;
+  // The homepage HTML already answers for the first city; say the same for any other.
+  const ranked = data.stores.filter((s) => s.basket_total != null).sort((a, b) => a.basket_total - b.basket_total);
+  if (chosenIsDefault === false && ranked.length) {
+    const lo = ranked[0], hi = ranked[ranked.length - 1];
+    $("#answer").textContent =
+      `The cheapest Taco Bell in ${name} is ${lo.street}, where the basket costs ${fmt(lo.basket_total)}; ` +
+      `the priciest is ${hi.street} at ${fmt(hi.basket_total)}.`;
+  }
   renderControls();
   wireSorting();
-  initMap();
   render(true);
+  lazyMap();
 }
 
 main();
