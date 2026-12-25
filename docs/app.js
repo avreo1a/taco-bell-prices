@@ -81,10 +81,8 @@ const CITIES = {
 };
 const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "Area", areas: {}, hood: () => null };
 
-// Map colors: five price bands (fifths of the stores, cheapest first). The two ends keep the
-// site's pink and purple; the middle band is the paper color so it reads on the dark map, and
-// neighbouring bands differ in lightness as well as hue.
-const BANDS = ["#ff2d95", "#ff9ccd", "#ece8e1", "#c6adff", "#8a5cff"];
+// Map dot ramp: hot magenta (cheap) -> electric purple (pricey).
+const RAMP_LO = [255, 45, 149], RAMP_HI = [130, 80, 255];
 const MISSING_RING = "#8c8696";
 const LIST_STEP = 20;      // rows shown at a time on small screens
 
@@ -226,31 +224,15 @@ function currentRows() {
   return rows;
 }
 
-/** Price bands for the map, legend and list dots. Up to five bands, each a fifth of the priced
- *  stores; band edges are real prices, and stores with the same price always share a band. */
 function scaleFor(rows) {
-  const vals = rows.map((r) => r.value).filter((v) => v != null).sort((a, b) => a - b);
-  const min = vals[0], max = vals[vals.length - 1];
-  const distinct = [...new Set(vals)];
-  // Upper edge of each band: the price at each fifth of the sorted list.
-  let uppers;
-  if (distinct.length <= BANDS.length) uppers = distinct;
-  else {
-    uppers = [];
-    for (let i = 1; i <= BANDS.length; i++) {
-      const v = vals[Math.min(vals.length - 1, Math.ceil((i * vals.length) / BANDS.length) - 1)];
-      if (!uppers.length || v > uppers[uppers.length - 1]) uppers.push(v);
-    }
-  }
-  // Spread the colors over however many bands there are, keeping both ends.
-  const colors = uppers.length === 1 ? [BANDS[2]]
-    : uppers.map((_, i) => BANDS[Math.round((i * (BANDS.length - 1)) / (uppers.length - 1))]);
-  const band = (v) => { const i = uppers.findIndex((u) => v <= u); return i < 0 ? uppers.length - 1 : i; };
-  const bands = uppers.map((u, i) => {
-    const lower = i === 0 ? min : vals.find((v) => v > uppers[i - 1]);
-    return { lo: lower, hi: u, color: colors[i], n: vals.filter((v) => v >= lower && v <= u).length };
-  });
-  return { min, max, count: vals.length, bands, color: (v) => colors[band(v)] };
+  const vals = rows.map((r) => r.value).filter((v) => v != null);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const t = (v) => (max === min ? 0.5 : (v - min) / (max - min));
+  const color = (v) => {
+    const k = t(v);
+    return `rgb(${RAMP_LO.map((a, i) => Math.round(a + (RAMP_HI[i] - a) * k)).join(",")})`;
+  };
+  return { min, max, count: vals.length, color };
 }
 
 // ---------- menu board ----------
@@ -595,13 +577,14 @@ function renderLegend(scale, rows) {
   const box = $("#legend");
   box.replaceChildren();
   if (!scale.count) return;
-  const dot = (c) => el("span", { class: "dot", style: `background:${c}`, "aria-hidden": "true" });
+  const dot = (v) => el("span", { class: "dot", style: `background:${scale.color(v)}`, "aria-hidden": "true" });
   if (scale.min === scale.max) {
-    box.append(el("span", { class: "sw" }, dot(scale.color(scale.min)), `${fmt(scale.min)} everywhere`));
+    box.append(el("span", { class: "scale" }, dot(scale.min), `${fmt(scale.min)} everywhere`));
   } else {
-    box.append(el("span", { class: "steps", role: "list", "aria-label": "Map colors, cheapest to priciest" },
-      ...scale.bands.map((b) => el("span", { class: "sw", role: "listitem", title: plural(b.n, "store") },
-        dot(b.color), b.lo === b.hi ? fmt(b.lo) : `${fmt(b.lo)}–${num(b.hi)}`))));
+    box.append(el("span", { class: "scale" },
+      dot(scale.min), `cheapest ${fmt(scale.min)}`,
+      el("span", { class: "bar", "aria-hidden": "true" }),
+      `${fmt(scale.max)} priciest`, dot(scale.max)));
   }
   if (rows.some((r) => r.value == null)) {
     box.append(el("span", {}, el("span", { class: "ring", "aria-hidden": "true" }),

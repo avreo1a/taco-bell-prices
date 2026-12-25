@@ -275,8 +275,8 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--magenta); o
 .tip .t-dim { color: var(--ink-dim); }
 
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 10px; font-size: 13.5px; color: var(--dim); }
-.legend .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-.legend .sw { display: inline-flex; align-items: center; gap: 5px; font: 12.5px var(--mono); white-space: nowrap; }
+.legend .scale { display: flex; align-items: center; gap: 8px; font: 12.5px var(--mono); }
+.legend .bar { width: 120px; height: 6px; background: linear-gradient(90deg, rgb(255,45,149), rgb(130,80,255)); }
 .legend .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #0b0a0d; box-shadow: 0 0 0 1px rgba(236,232,225,.3); }
 .legend .ring { width: 12px; height: 12px; border: 2px solid var(--missing); border-radius: 50%; display: inline-block; margin-right: 5px; vertical-align: -1px; }
 
