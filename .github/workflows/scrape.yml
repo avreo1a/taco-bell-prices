@@ -93,3 +93,15 @@ jobs:
           if git diff --cached --quiet; then echo "Nothing to commit."; exit 0; fi
           git commit -m "data: weekly prices $RUN_DATE"
           git push
+
+  # Publish the site with this week's data. Runs even if one city failed its checks (the cities
+  # that passed were committed above), but not if the run was cancelled. pages.yml runs the tests
+  # and site checks again and deploys only if they all pass.
+  deploy-site:
+    needs: scrape
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

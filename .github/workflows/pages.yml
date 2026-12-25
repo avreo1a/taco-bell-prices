@@ -1,0 +1,76 @@
+name: Deploy site
+
+# Builds the website (src/build_site.py) and publishes it to GitHub Pages.
+# Runs on pushes to main, by hand, and at the end of the weekly scrape (workflow_call): the
+# scrape's own data commit is pushed with GITHUB_TOKEN, which doesn't trigger push workflows.
+#
+# Nothing deploys unless lint, tests, the build, and the site checks all pass. When anything
+# fails, GitHub Pages keeps serving the last good deployment.
+#
+# Needs Settings -> Pages -> Build and deployment -> Source = "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # From the weekly scrape, github.sha is the commit *before* this week's data was
+          # pushed. Check out the branch head instead so the new prices are in the site.
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Test
+        run: pytest -q
+
+      # Exits 1 if any page check fails (duplicate titles, missing descriptions, broken
+      # internal links, sitemap URLs without a page, URLs not under site.base_url).
+      - name: Build and check the site
+        run: python src/build_site.py --out _site
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -3,32 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- seo:head (filled in by src/build_site.py) -->
   <title>Taco Bell Prices</title>
   <meta name="description" content="Weekly menu prices at every Taco Bell in New York City, Atlanta, Seattle, Chicago, Boston, Los Angeles, and Austin. Same Crunchwrap, different neighborhood, different price.">
+  <!-- /seo:head -->
   <meta name="theme-color" content="#0b0a0d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
-        integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
-        crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="wrap masthead">
     <span class="brand"><span id="brand-city">NYC</span> Taco Bell Prices</span>
-    <nav class="city-tabs" id="city-tabs" aria-label="City"></nav>
+    <nav class="city-tabs" id="city-tabs" aria-label="City"><!-- seo:tabs --><!-- /seo:tabs --></nav>
     <span class="leader" aria-hidden="true"></span>
     <span id="run-info" class="run-info"></span>
   </header>
 
   <main>
-    <section class="wrap board" aria-labelledby="headline">
-      <h1 id="headline" class="headline">
+    <section class="wrap board" aria-labelledby="page-title">
+      <!-- seo:intro -->
+      <h1 id="page-title" class="page-h1">Taco Bell prices at every store</h1>
+      <p class="answer" id="answer"></p>
+      <!-- /seo:intro -->
+      <p id="headline" class="headline">
+        <!-- seo:headline -->
         <span class="line"><span class="price cheap" id="h-lo">$0.00</span> <span id="h-lo-where">&nbsp;</span></span>
         <span class="line"><span class="price pricey" id="h-hi">$0.00</span> <span id="h-hi-where">&nbsp;</span></span>
-      </h1>
+        <!-- /seo:headline -->
+      </p>
       <p id="quip" class="quip">Warming up the fryer…</p>
+      <p class="actions"><button type="button" class="btn" id="share-btn" data-share="">Share this page</button></p>
       <p id="status" class="sr-only" aria-live="polite"></p>
 
       <div class="receipts">
@@ -49,6 +55,10 @@
           <select id="measure"></select>
         </label>
         <div class="boro-tabs" role="group" aria-label="Area" id="boro-tabs"></div>
+        <label class="item-pick store-search">
+          <span class="sr-only">Find a store</span>
+          <input type="search" id="store-search" placeholder="Find a store: street, ZIP, area" autocomplete="off">
+        </label>
         <label class="item-pick op-pick" id="op-pick" hidden>
           <span class="sr-only">Operator</span>
           <select id="operator"></select>
@@ -59,7 +69,7 @@
 
     <section class="wrap atlas" aria-label="Map and full price list">
       <div class="map-col">
-        <div id="map" role="region" aria-label="Map of stores, dots sized and colored by price"></div>
+        <div id="map" role="region" aria-label="Map of stores, dots sized and colored by price"><p class="map-wait">The map loads when you scroll to it.</p></div>
         <div id="legend" class="legend"></div>
       </div>
       <div class="receipt-wrap list-wrap">
@@ -85,6 +95,8 @@
         </div>
       </div>
     </section>
+
+    <!-- seo:cities --><!-- /seo:cities -->
 
     <section class="wrap fine-print">
       <div>
@@ -118,17 +130,20 @@
     </section>
   </main>
 
+  <!-- seo:footer -->
   <footer class="wrap colophon">
     <p class="come-again"><span class="leader" aria-hidden="true"></span><span>Thank you · Come again</span><span class="leader" aria-hidden="true"></span></p>
     <p>Regular menu prices from tacobell.com's public menu data, one request per store per week.
-      Happier Hour discounts excluded. Not affiliated with Taco Bell.</p>
+      Happier Hour discounts excluded.</p>
+    <p class="disclaimer"><strong>Unofficial. Not affiliated with Taco Bell.</strong></p>
   </footer>
+  <!-- /seo:footer -->
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
-          integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
-          crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="app.js"></script>
+  <script src="pages.js" defer></script>
+  <!-- seo:goatcounter -->
   <script data-goatcounter="https://crunchwrap.goatcounter.com/count"
           async src="//gc.zgo.at/count.js"></script>
+  <!-- /seo:goatcounter -->
 </body>
 </html>

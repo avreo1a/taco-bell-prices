@@ -105,11 +105,14 @@ src/
   quality/checks.py      the data quality checks
   reference/operators.py FDD parsing, address normalization, entity grouping, store matching
   export/to_json.py      gold → docs/data/{city}/*.json, plus docs/data/cities.json
+  build_site.py          builds the public website into _site/ and checks it
+  sitegen/               the page generator: data, page types, share images, site checks
 scripts/build_stores.py  picks a city's stores out of stores.csv and adds counties (run by hand)
 scripts/build_operators.py  works out who runs each NYC store, from the FDD + NY SLA (run by hand)
 tests/                   pytest; saved real response in tests/fixtures/, no network
-docs/                    the website (index.html, app.js, style.css, data/)
-.github/workflows/       scrape.yml (weekly), ci.yml (every push)
+docs/                    the interactive map (index.html, app.js, style.css, pages.js, data/)
+assets/fonts/            open-licence fonts for the share images (SIL OFL)
+.github/workflows/       scrape.yml (weekly), pages.yml (build + deploy), ci.yml (every push)
 ```
 
 ## Run it locally
@@ -132,8 +135,9 @@ python src/pipeline.py --limit 3
 # 4. Full run (~30 minutes: ~700 stores, 1–3 seconds apart)
 python src/pipeline.py
 
-# 5. Look at the site
-python -m http.server -d docs 8000      # then open http://localhost:8000
+# 5. Build the site (all pages, sitemap, share images) and look at it
+python src/build_site.py                # writes _site/ and checks it; exits 1 on any problem
+python -m http.server -d _site 8000     # then open http://localhost:8000
 ```
 
 Other options:
@@ -151,17 +155,46 @@ To explore the data yourself after a run:
 python -c "import duckdb; con = duckdb.connect('data/warehouse_nyc.duckdb'); print(con.sql('SELECT * FROM basket_totals LIMIT 10'))"
 ```
 
+## The website
+
+`src/build_site.py` turns the exported JSON into a static site in `_site/` (not committed):
+
+| Page | URL | Built when |
+|---|---|---|
+| Home (the interactive map) | `/` | always; `?city=atlanta` still works and its canonical is `/` |
+| City | `/nyc/` | the city has at least 3 stores with a basket total |
+| Borough / county | `/nyc/queens/` | the area has at least 3 stores with a basket total (`site.min_area_stores`) |
+| Store | `/nyc/store/019851/` | the store has menu prices; a store with no basket total says so and isn't ranked |
+| Item | `/nyc/item/crunchwrap-supreme/` | the basket items, then items sold at 90%+ of the city's stores whose price varies, up to 25 per city (sauces never) |
+| Methodology, data + CSV | `/methodology/`, `/data/` | always |
+
+Every page gets a unique title and description with a real price, one H1, a canonical URL, Open
+Graph and Twitter tags, breadcrumbs (and BreadcrumbList JSON-LD), and the date prices were last
+checked. The build also writes `sitemap.xml` (lastmod = each city's run date), `404.html`, one share
+image per city in `share/`, and `data/*basket-rankings.csv`. There's no `robots.txt` because the
+site isn't at a domain root; add one if you move it to its own domain.
+
+**Changing the domain:** set `site.base_url` in `config.yaml`. Canonical URLs, the sitemap, share
+image URLs and JSON-LD all come from it; page-to-page links are relative.
+
+**Checks:** after building, the script checks for duplicate titles or descriptions, missing
+descriptions, broken internal links, sitemap URLs without a page, and URLs outside `base_url`. If
+any check fails it exits 1, nothing deploys, and GitHub Pages keeps the last good site.
+
+**Analytics:** GoatCounter page views plus these events: `store-search`, `map-click`,
+`item-filter`, `csv-download`, `share-button`.
+
 ## Setting it up on GitHub
 
 1. Push this repo to GitHub as a **public** repo named `taco-bell-prices`.
-2. **Settings → Pages**: Source = *Deploy from a branch*, Branch = `main`, folder = `/docs`.
+2. **Settings → Pages**: Source = *GitHub Actions*. `pages.yml` builds and deploys the site on every
+   push to `main`, when you run it by hand, and at the end of each weekly scrape.
 3. **Settings → Actions → General → Workflow permissions**: choose *Read and write permissions*
    (the weekly job commits data and creates releases).
 4. **Actions → Weekly scrape → Run workflow** to do the first run now instead of waiting for Monday.
 
-If the site doesn't update after a weekly run, check **Actions → pages-build-deployment**. If it
-didn't start, re-save the Pages setting once. Some repos need that before pushes from the
-workflow trigger a Pages build.
+If the site doesn't update after a weekly run, open the weekly run in **Actions** and check its
+`deploy-site` job: a failed test or site check there stops the deploy on purpose.
 
 Note: GitHub pauses scheduled workflows in repos with no activity for 60 days. The weekly data
 commit counts as activity, so this only matters if runs keep failing for two months.
