@@ -16,7 +16,7 @@ from sitegen.data import (
     nearest_cheaper,
     ties_at,
 )
-from sitegen.layout import Page, Site, e, long_date, money
+from sitegen.layout import REPO_URL, Page, Site, e, long_date, money
 
 # ---------- paths ----------
 
@@ -177,9 +177,9 @@ def table(head: list[str], rows: list[list[str]], num_cols: set[int] = frozenset
 
 
 def section(title: str, inner: str, sub: str = "") -> str:
-    sub_html = f'<p class="slip-sub">{sub}</p>' if sub else ""
-    return (f'<section class="block"><h2 class="slip-title"><span>{e(title)}</span>'
-            f'<span class="leader" aria-hidden="true"></span></h2>{sub_html}{inner}</section>')
+    sub_html = f'<p class="section-sub">{sub}</p>' if sub else ""
+    return (f'<section class="block"><h2 class="section-title">{e(title)}</h2>'
+            f"{sub_html}{inner}</section>")
 
 
 def rank_text(rank: int, total: int, tied: bool) -> str:
@@ -525,6 +525,15 @@ def methodology_page(site: Site, cities: list[CityData], basket: list[dict[str, 
                     "store that sold both. The store's page names the stand-in. Food items have no "
                     "stand-ins: a store missing one gets no basket total and isn't ranked.</p>")
     first = cities[0]
+    op_cities = [c.name for c in cities if c.meta.get("has_operators")]
+    ownership = section(f"Who runs each store ({e(join_and(op_cities))} only)", '''
+      <ul class="plain">
+        <li>Taco Bell's 2026 Franchise Disclosure Document lists every franchised restaurant and the company that operates it. A store whose address and ZIP code match an entry exactly is shown as a franchise run by that company. Companies that share contact details in the document are grouped under one operator name.</li>
+        <li>A close but not exact match (same house number and ZIP code, similar street name) is marked as a loose address match.</li>
+        <li>A store that isn't on the franchise list is shown as <em>corporate (unconfirmed)</em>: it may be company-owned, or its address may simply not have matched. Where a New York State Liquor Authority license exists at the address (usually a Cantina), the company on the license is named.</li>
+        <li>Only company names are published. The disclosure document also lists people's names and phone numbers; those aren't stored or shown.</li>
+        <li>The ownership list is rebuilt by hand from these documents, not weekly, so a store that changed hands recently may be out of date.</li>
+      </ul>''') if op_cities else ""
     body = f"""
     <p class="answer">Once a week, a script reads the public online menu of every Taco Bell in {len(cities)} US metro areas ({total_stores} stores this week) and records each item's regular price.</p>
     {section("How prices are collected", '''
@@ -541,6 +550,14 @@ def methodology_page(site: Site, cities: list[CityData], basket: list[dict[str, 
       {alt_text}''')}
     {section("Cities and coverage", table(["City", "Stores with prices", "Ranked", "Stores that failed this week", "Last checked"], city_rows, {1, 2}),
              "Stores that failed returned an error (often HTTP 404, usually a closed or moved store) and have no prices that week.")}
+    {ownership}
+    {section("Missing and incomplete data", '''
+      <ul class="plain">
+        <li>A store whose menu couldn't be loaded that week has no prices for that week. It's listed in the table above; nothing is filled in for it.</li>
+        <li>A store that doesn't sell one of the basket's food items gets no basket total and no rank. Its page says which item is missing.</li>
+        <li>Prices are never estimated, averaged in, or carried over from an earlier week.</li>
+        <li>If the weekly job fails, that week has no data. The site shows the latest week that does, and compares it with the most recent earlier week that has prices, which the page names.</li>
+      </ul>''')}
     {section("Limits", '''
       <ul class="plain">
         <li>One snapshot a week. A price can change between checks.</li>
@@ -549,7 +566,7 @@ def methodology_page(site: Site, cities: list[CityData], basket: list[dict[str, 
         <li>Item pages exist only for the basket items and the most widely sold items whose price differs between stores.</li>
         <li>This site is unofficial and isn't affiliated with Taco Bell. Nothing here is a review or a rating of a store.</li>
       </ul>''')}
-    <p><a href="{e(site.href(path, "data/"))}">Download the rankings as CSV</a> · <a href="https://github.com/avreo1a/taco-bell-prices">Source code and full history on GitHub</a></p>
+    <p><a href="{e(site.href(path, "data/"))}">Download the rankings as CSV</a> · <a href="{REPO_URL}">Source code and full history on GitHub</a></p>
     """
     lo = first.ranked[0]["basket_total"] if first.ranked else None
     desc = (f"How weekly Taco Bell menu prices are collected at {total_stores} stores in {len(cities)} "
@@ -598,7 +615,7 @@ def data_page(site: Site, cities: list[CityData]) -> Page:
     <p class="answer">Download this week's basket rankings for all {total_stores} stores in {len(cities)} cities as one CSV file: {dl(csv_path(None), "basket-rankings.csv", "CSV download: all cities")}.</p>
     <p>One row per store: city, {e("borough or county")}, address, store number, coordinates, basket total, rank (1 = cheapest in its city), and any basket item it doesn't sell. Stores without a basket total have an empty total and rank.</p>
     {section("By city", table(["City", "File", "Stores", "Last checked"], rows, {2}))}
-    {section("Full price data", f'''<p>Every item price at every store, and the full weekly history, is in the project's <a href="https://github.com/avreo1a/taco-bell-prices">GitHub repository</a> (Parquet files under <code>data/silver/</code>). The site's own JSON files are under <code>data/&lt;city&gt;/</code>, for example <a href="{e(site.href(path, "data/" + cities[0].id + "/stores.json"))}">{e(cities[0].id)}/stores.json</a>.</p>''')}
+    {section("Full price data", f'''<p>Every item price at every store, and the full weekly history, is in the project's <a href="{REPO_URL}">GitHub repository</a> (Parquet files under <code>data/silver/</code>). The site's own JSON files are under <code>data/&lt;city&gt;/</code>, for example <a href="{e(site.href(path, "data/" + cities[0].id + "/stores.json"))}">{e(cities[0].id)}/stores.json</a>.</p>''')}
     <p><a href="{e(site.href(path, "methodology/"))}">How the prices are collected</a></p>
     """
     lo = cities[0].ranked[0]["basket_total"] if cities[0].ranked else None

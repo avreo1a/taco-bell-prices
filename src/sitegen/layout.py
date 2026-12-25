@@ -14,6 +14,7 @@ from typing import Any
 
 FOOTER_DISCLAIMER = "Unofficial. Not affiliated with Taco Bell."
 SITE_NAME = "Taco Bell Price Tracker (unofficial)"
+REPO_URL = "https://github.com/avreo1a/taco-bell-prices"
 
 
 def e(text: Any) -> str:
@@ -123,12 +124,21 @@ def footer(site: Site, page_path: str, last_checked: date | None, absolute: bool
     cities = " · ".join(f'<a href="{e(link(cid + "/"))}">{e(name)}</a>'
                         for cid, _, name in site.cities)
     return f"""<footer class="wrap colophon">
-    <p class="come-again"><span class="leader" aria-hidden="true"></span><span>Thank you · Come again</span><span class="leader" aria-hidden="true"></span></p>
-    <p>{checked}Regular menu prices from tacobell.com's public menu data, one request per store per week. Happier Hour discounts excluded. Prices online may differ in the store.</p>
-    <p class="disclaimer"><strong>{FOOTER_DISCLAIMER}</strong></p>
+    <div class="about">
+      <section aria-labelledby="about-title">
+        <h2 id="about-title">About</h2>
+        <p>An unofficial tracker of regular Taco Bell menu prices, checked once a week at every store in {len(site.cities)} US metro areas. {checked}Prices come from each store's public online menu, one request per store per week. Happier Hour discounts are left out, and prices in the store or on delivery apps can differ.</p>
+        <p class="disclaimer"><strong>{FOOTER_DISCLAIMER}</strong></p>
+      </section>
+      <ul class="about-links">
+        <li><a href="{e(link("methodology/"))}">How prices are collected</a></li>
+        <li><a href="{e(link("data/"))}">Download the data (CSV)</a></li>
+        <li><a href="{REPO_URL}">Source code and weekly history on GitHub</a></li>
+        <li><a href="{REPO_URL}/issues">Report a wrong price or a problem</a></li>
+      </ul>
+    </div>
     <nav class="foot-nav" aria-label="Site">
-      <p>{cities}</p>
-      <p><a href="{e(link(""))}">Map of every store</a> · <a href="{e(link("methodology/"))}">How prices are collected</a> · <a href="{e(link("data/"))}">Download the data (CSV)</a></p>
+      <p><a href="{e(link(""))}">Map of every store</a> · {cities}</p>
     </nav>
   </footer>"""
 
@@ -142,7 +152,6 @@ def masthead(site: Site, page_path: str, current_city: str, absolute: bool = Fal
     return f"""<header class="wrap masthead">
     <a class="brand" href="{e(link(""))}">Taco Bell Prices</a>
     <nav class="city-tabs" aria-label="City">{tabs}</nav>
-    <span class="leader" aria-hidden="true"></span>
     <span class="run-info">Unofficial price tracker</span>
   </header>"""
 
@@ -177,7 +186,7 @@ def render(site: Site, page: Page) -> str:
   <meta name="theme-color" content="#0b0a0d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="{e(asset("style.css"))}">
   {"".join(jsonld_script(j) for j in jsonld)}
 </head>

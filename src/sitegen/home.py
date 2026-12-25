@@ -71,13 +71,13 @@ def render_home(site: Site, template: str, cities: list[CityData]) -> str:
             f'<td class="num hi">{money(chi["basket_total"])}</td>'
             f'<td><time datetime="{c.run_date.isoformat()}">{long_date(c.run_date)}</time></td></tr>')
     cities_html = f"""<section class="wrap cities-summary" aria-labelledby="cities-title">
-      <h2 class="slip-title" id="cities-title"><span>Cheapest Taco Bell in each city</span><span class="leader" aria-hidden="true"></span></h2>
-      <p class="slip-sub">The same {len(first.basket)}-item basket ({e(", ".join(b["label"] for b in first.basket))}), cheapest and priciest store per city. Stores are only compared within their own city.</p>
+      <h2 class="section-title" id="cities-title">Other cities</h2>
+      <p class="section-sub">The same {len(first.basket)}-item basket, cheapest and priciest store in each city. Stores are only ranked against others in the same city.</p>
       <div class="table-scroll"><table class="slip">
         <thead><tr><th>City</th><th class="num">Stores</th><th class="num">Cheapest</th><th>Cheapest store</th><th class="num">Priciest</th><th>Checked</th></tr></thead>
         <tbody>{"".join(rows)}</tbody>
       </table></div>
-      <p class="slip-sub"><a href="methodology/">How prices are collected</a> · <a href="data/">Download the rankings (CSV)</a></p>
+      <p class="section-sub after"><a href="methodology/">How prices are collected</a> · <a href="data/">Download the rankings (CSV)</a></p>
     </section>"""
 
     blocks = {

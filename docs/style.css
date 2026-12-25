@@ -79,7 +79,14 @@ a.brand:hover { color: var(--magenta); }
 }
 
 /* ---------- hero ---------- */
-.board { padding-top: clamp(18px, 3vw, 32px); }
+/* The answer sentence comes first in the HTML (for search engines and screen readers) but sits
+   under the price headline on screen, so the prices lead. */
+.board { padding-top: clamp(18px, 3vw, 32px); display: flex; flex-direction: column; }
+.board > .page-h1 { order: 0; }
+.board > .headline { order: 1; }
+.board > .quip { order: 2; }
+.board > .answer { order: 3; }
+.board > .receipts, .board > .receipt-compare { order: 4; }
 .page-h1 {
   margin: 0; font-family: var(--display); font-weight: 800; text-transform: uppercase;
   font-size: clamp(2rem, 6vw, 3.4rem); line-height: .95; letter-spacing: .005em; text-wrap: balance;
@@ -100,9 +107,10 @@ a.brand:hover { color: var(--magenta); }
 .cheap { color: var(--magenta); }
 .pricey { color: var(--purple); }
 .answer { margin: 14px 0 0; max-width: 68ch; font-size: 17px; }
-.answer strong { font-family: var(--mono); font-weight: 500; font-size: .94em; color: var(--magenta); }
-.board .answer { margin-top: 14px; font-size: 15.5px; color: var(--text); }
+.answer strong { font-family: var(--mono); font-weight: 500; font-size: .94em; color: var(--text); }
+.board .answer { margin-top: 10px; font-size: 15px; color: var(--dim); }
 .board .answer strong { color: var(--text); }
+.board .answer a { color: var(--dim); }
 .quip { margin: 8px 0 0; max-width: 68ch; color: var(--dim); font-size: 15.5px; }
 .quip strong { color: var(--text); font-weight: 500; font-family: var(--mono); font-size: .94em; }
 .link-btn {

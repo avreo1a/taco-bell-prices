@@ -363,23 +363,89 @@ function receipt(box, s, kind, scope) {
 
 // ---------- controls ----------
 
-function renderControls() {
-  const select = $("#measure");
-  select.append(el("option", { value: BASKET, text: `The basket (${data.meta.basket.length} items)` }));
-  const byCat = {};
-  for (const it of data.items) (byCat[it.category] ??= []).push(it);
-  for (const cat of Object.keys(byCat).sort()) {
-    const group = el("optgroup", { label: cat.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase()) });
-    for (const it of byCat[cat].sort((a, b) => a.item_name.localeCompare(b.item_name))) {
-      group.append(el("option", { value: it.item_id, text: clean(it.item_name) }));
-    }
-    select.append(group);
+/** Price range of an item across the city's stores, for the item picker: "$2.49–$3.19". */
+function itemRange(itemId) {
+  const ps = (data.prices[itemId] || []).map(([, p]) => p);
+  if (!ps.length) return "";
+  const lo = Math.min(...ps), hi = Math.max(...ps);
+  return lo === hi ? fmt(lo) : `${fmt(lo)}–${fmt(hi)}`;
+}
+
+/** The item picker: a text box that filters the menu as you type (ARIA combobox pattern). */
+function renderItemPicker() {
+  const input = $("#item-input"), list = $("#item-list");
+  const basketRange = () => {
+    const v = data.stores.map((s) => s.basket_total).filter((x) => x != null);
+    return v.length ? `${fmt(Math.min(...v))}–${fmt(Math.max(...v))}` : "";
+  };
+  const catName = (c) => c.replace(/-/g, " ").replace(/^\w/, (x) => x.toUpperCase());
+  const entries = [{ id: BASKET, name: `The basket (${data.meta.basket.length} items)`, cat: "", range: basketRange(), search: "basket" }];
+  for (const it of [...data.items].sort((a, b) => a.category.localeCompare(b.category) || a.item_name.localeCompare(b.item_name))) {
+    const name = clean(it.item_name);
+    entries.push({ id: it.item_id, name, cat: catName(it.category), range: itemRange(it.item_id), search: `${name} ${it.category}`.toLowerCase() });
   }
-  select.addEventListener("change", () => {
-    state.measure = select.value;
+  let shown = [], active = -1;
+
+  const optionId = (i) => `item-opt-${i}`;
+  const setActive = (i) => {
+    active = i;
+    for (const li of list.querySelectorAll("[role=option]")) li.setAttribute("aria-selected", String(Number(li.dataset.i) === i));
+    const li = list.querySelector(`[data-i="${i}"]`);
+    if (li) { input.setAttribute("aria-activedescendant", li.id); li.scrollIntoView({ block: "nearest" }); }
+    else input.removeAttribute("aria-activedescendant");
+  };
+  const fill = (q) => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    shown = words.length ? entries.filter((x) => words.every((w) => x.search.includes(w) || x.name.toLowerCase().includes(w))) : entries;
+    const nodes = [];
+    let lastCat = null;
+    shown.forEach((x, i) => {
+      if (!words.length && x.cat !== lastCat && x.cat) nodes.push(el("li", { class: "group", role: "presentation", text: x.cat }));
+      lastCat = x.cat;
+      const li = el("li", { role: "option", id: optionId(i), "data-i": String(i), "aria-selected": "false",
+        class: x.id === state.measure ? "current" : "" },
+        el("span", { class: "t", text: x.name }), el("span", { class: "p", text: x.range }));
+      li.addEventListener("mousedown", (e) => e.preventDefault());   // keep focus in the box
+      li.addEventListener("click", () => choose(x));
+      nodes.push(li);
+    });
+    if (!shown.length) nodes.push(el("li", { class: "none", role: "presentation", text: `Nothing on the menu matches "${q.trim()}"` }));
+    list.replaceChildren(...nodes);
+    setActive(words.length && shown.length ? 0 : shown.findIndex((x) => x.id === state.measure));
+  };
+  const open = () => { fill(input.value === labelFor(state.measure) ? "" : input.value); list.hidden = false; input.setAttribute("aria-expanded", "true"); };
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+  const labelFor = (id) => entries.find((x) => x.id === id)?.name ?? "";
+  const choose = (x) => {
+    close();
+    input.value = x.name;
+    if (x.id === state.measure) return;
+    state.measure = x.id;
+    state.changesAll = false;
     track("item-filter", `Item filter: ${measureLabel()}`);
     render();
+  };
+  input.value = labelFor(state.measure);
+  input.addEventListener("focus", () => { input.select(); open(); });
+  input.addEventListener("click", () => { if (list.hidden) open(); });
+  input.addEventListener("input", () => { fill(input.value); list.hidden = false; input.setAttribute("aria-expanded", "true"); });
+  input.addEventListener("blur", () => { close(); input.value = labelFor(state.measure); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) { open(); return; }
+      const n = shown.length;
+      if (n) setActive(e.key === "ArrowDown" ? (active + 1 + n) % n : (active - 1 + n) % n);
+    } else if (e.key === "Enter") {
+      if (!list.hidden && shown[active]) { e.preventDefault(); choose(shown[active]); }
+    } else if (e.key === "Escape") {
+      if (!list.hidden) { e.preventDefault(); close(); input.value = labelFor(state.measure); input.select(); }
+    }
   });
+}
+
+function renderControls() {
+  renderItemPicker();
 
   const search = $("#store-search");
   let lastTracked = "";
@@ -391,12 +457,15 @@ function renderControls() {
 
   if (hasOperators()) renderOperatorSelect();
 
+  $("#area-label").textContent = data.meta.city?.area ?? "Area";
   const tabs = $("#boro-tabs");
-  const opts = [["", "ALL", `All ${areaPlural()}`], ...areaOrder().map((b) => [b, areaCode(b), b])];
+  const opts = [["", "All", `All ${areaPlural()}`], ...areaOrder().map((b) => [b, areaCode(b), b])];
   for (const [value, short, full] of opts) {
     const b = el("button", { type: "button", "aria-pressed": String(value === state.borough), title: full, "aria-label": full, text: short });
     b.addEventListener("click", () => {
       state.borough = value;
+      state.listAll = false;
+      state.changesAll = false;
       for (const x of tabs.children) x.setAttribute("aria-pressed", String(x === b));
       render(true);
     });
@@ -426,18 +495,23 @@ function setOperator(value) {
   render(true);
 }
 
+const joinAnd = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 function renderNote(rows) {
   const have = rows.filter((r) => r.value != null).length;
-  let text;
-  if (state.measure === BASKET) {
-    text = `Basket: ${data.meta.basket.map((b) => b.label).join(" + ")}.`;
-    const swaps = data.meta.basket.filter((b) => b.alternates?.length).map((b) => b.label);
-    if (swaps.length) text += ` Where a store doesn't sell the ${swaps.join(" or ")}, a same-price stand-in is used.`;
-    if (have < rows.length) text += ` ${rows.length - have} store(s) are missing an item, so they get no total.`;
-  } else {
-    text = `Sold at ${have} of ${rows.length} stores${state.borough ? ` in ${state.borough}` : ""}.`;
+  const box = $("#basket-note");
+  if (state.measure !== BASKET) {
+    box.replaceChildren(`Sold at ${have} of ${plural(rows.length, "store")}${state.borough ? ` in ${state.borough}` : ""}. Regular menu price, before tax.`);
+    return;
   }
-  $("#basket-note").textContent = text;
+  const parts = [el("b", { text: "The basket" }),
+    ` is one of each: ${joinAnd(data.meta.basket.map((b) => b.label))}, added up at regular menu prices before tax. ` +
+    "Same order at every store."];
+  const swaps = data.meta.basket.filter((b) => b.alternates?.length).map((b) => b.label);
+  if (swaps.length) parts.push(` A store without the ${joinAnd(swaps)} gets a same-price drink of the same size instead.`);
+  if (have < rows.length) parts.push(` ${plural(rows.length - have, "store")} ${rows.length - have === 1 ? "doesn't" : "don't"} sell one of the items, so ${rows.length - have === 1 ? "it has" : "they have"} no total and no rank.`);
+  box.replaceChildren(...parts);
 }
 
 // ---------- map ----------
@@ -480,6 +554,11 @@ function initMap() {
     attribution: "Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors",
   }).addTo(map);
   L.tileLayer(`${esri}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, opacity: 0.7 }).addTo(map);
+  // Bigger dots once zoomed in to street level.
+  map.on("zoomend", () => {
+    const r = map.getZoom() >= 13 ? 8 : 6.5;
+    for (const m of Object.values(markers)) m.setRadius(m.options.color === MISSING_RING ? r - 2 : r);
+  });
 }
 
 function tooltipFor(r) {
@@ -494,12 +573,14 @@ function renderMap(rows, scale, refit) {
   if (!map) return;   // not loaded yet: lazyMap draws it when it arrives
   for (const m of Object.values(markers)) m.remove();
   markers = {};
-  // missing first, then priciest (biggest) -> cheapest so small cheap dots stay clickable on top
+  // Missing first, then priciest -> cheapest, so the cheapest dots sit on top where stores overlap.
+  // All dots are the same size: price is in the color, and every store is equally easy to click.
   const ordered = [...rows].sort((a, b) => (b.value ?? Infinity) - (a.value ?? Infinity));
+  const radius = map.getZoom() >= 13 ? 8 : 6.5;
   for (const r of ordered) {
     const m = L.circleMarker([r.latitude, r.longitude], r.value == null
-      ? { radius: 4, weight: 1.5, color: "#57525e", fill: false }
-      : { radius: scale.radius(r.value), weight: 1, color: "#0b0a0d", fillColor: scale.color(r.value), fillOpacity: 0.92 });
+      ? { radius: radius - 2, weight: 2, color: MISSING_RING, fill: true, fillColor: "#0e0e10", fillOpacity: 0.9 }
+      : { radius, weight: 1.5, color: "#0b0a0d", fillColor: scale.color(r.value), fillOpacity: 1 });
     m.bindTooltip(tooltipFor(r), { className: "tip", direction: "top", offset: [0, -6] });
     m.on("click", () => { track("map-click", "Map click"); selectStore(r.store_code, "map"); });
     m.addTo(map);
@@ -514,21 +595,17 @@ function renderLegend(scale, rows) {
   const box = $("#legend");
   box.replaceChildren();
   if (!scale.count) return;
-  const dot = (v) => {
-    const d = scale.radius(v) * 2;
-    return el("span", { class: "dot", style: `width:${d}px;height:${d}px;background:${scale.color(v)}`, "aria-hidden": "true" });
-  };
+  const dot = (c) => el("span", { class: "dot", style: `background:${c}`, "aria-hidden": "true" });
   if (scale.min === scale.max) {
-    box.append(el("span", { class: "scale" }, dot(scale.min), `${fmt(scale.min)} everywhere`));
+    box.append(el("span", { class: "sw" }, dot(scale.color(scale.min)), `${fmt(scale.min)} everywhere`));
   } else {
-    box.append(el("span", { class: "scale" },
-      dot(scale.min), `cheap ${fmt(scale.min)}`,
-      el("span", { class: "bar", "aria-hidden": "true" }),
-      `${fmt(scale.max)} pricey`, dot(scale.max)));
+    box.append(el("span", { class: "steps", role: "list", "aria-label": "Map colors, cheapest to priciest" },
+      ...scale.bands.map((b) => el("span", { class: "sw", role: "listitem", title: plural(b.n, "store") },
+        dot(b.color), b.lo === b.hi ? fmt(b.lo) : `${fmt(b.lo)}–${num(b.hi)}`))));
   }
   if (rows.some((r) => r.value == null)) {
     box.append(el("span", {}, el("span", { class: "ring", "aria-hidden": "true" }),
-      state.measure === BASKET ? "incomplete basket" : "not sold"));
+      state.measure === BASKET ? "missing a basket item" : "not sold"));
   }
 }
 
@@ -557,9 +634,16 @@ function renderTable(rows, scale) {
   const matches = (r) => [r.street, r.city, r.zip, r.borough, areaCode(r.borough), hood(r)]
     .filter(Boolean).join(" ").toLowerCase().includes(q);
   const shown = q ? rows.filter(matches) : rows;
-  $("#store-table tbody").replaceChildren(...sortRows(shown).map((r) => {
+  // Small screens: the list isn't a scroll box, so show 20 at a time (all when searching).
+  const sorted = sortRows(shown);
+  const limit = narrow.matches && !q && !state.listAll ? LIST_STEP : Infinity;
+  const visible = sorted.slice(0, limit);
+  const more = $("#list-more");
+  more.hidden = visible.length >= sorted.length;
+  more.textContent = `Show all ${sorted.length} stores`;
+  $("#store-table tbody").replaceChildren(...visible.map((r) => {
     const price = el("td", { class: "num" });
-    if (r.value == null) price.append(el("span", { class: "na", text: state.measure === BASKET ? "incompl." : "not sold" }));
+    if (r.value == null) price.append(el("span", { class: "na", text: state.measure === BASKET ? "no total" : "not sold" }));
     else price.append(el("span", { class: "pip", style: `background:${scale.color(r.value)}`, "aria-hidden": "true" }), num(r.value));
     const tr = el("tr", { "data-code": r.store_code, tabindex: "0" },
       el("td", { class: "num", text: r.rank == null ? "—" : String(r.rank).padStart(2, "0") }),
@@ -574,18 +658,19 @@ function renderTable(rows, scale) {
   }));
   const missing = rows.length - have;
   if (q) {
-    $("#list-foot").textContent = shown.length ? `${shown.length} of ${rows.length} stores match "${state.search.trim()}"` : `No store matches "${state.search.trim()}"`;
+    $("#list-foot").textContent = shown.length ? `${shown.length} of ${plural(rows.length, "store")} match "${state.search.trim()}"` : `No store matches "${state.search.trim()}"`;
     return;
   }
   $("#list-foot").textContent = missing
-    ? `${missing} store(s) ${state.measure === BASKET ? "missing a basket item" : "don't sell it"} · listed last`
-    : "Every store accounted for";
+    ? `${plural(missing, "store")} ${state.measure === BASKET ? "missing a basket item" : "not selling it"}, listed last`
+    : "";
 }
 
 // ---------- fine print ----------
 
 function renderSpread() {
-  $("#spread-title").textContent = `${measureLabel()}, cheapest and priciest store per ${areaWord()}.`;
+  $("#spread-title").textContent = `${measureLabel()}: the cheapest and priciest store in each ${areaWord()}, and the gap between them.`;
+  $("#spread-heading").textContent = `Prices by ${areaWord()}`;
   const by = {};
   for (const s of data.stores) {
     if (!opMatch(s)) continue;
@@ -597,14 +682,14 @@ function renderSpread() {
   const boros = areaOrder().filter((b) => by[b]);
   const tbody = $("#spread-table tbody");
   if (!boros.length) {
-    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "4", text: "Nobody sells it." })));
+    tbody.replaceChildren(el("tr", {}, el("td", { colspan: "4", text: "No store sells it." })));
     return;
   }
   const allMin = Math.min(...boros.map((b) => by[b].min)), allMax = Math.max(...boros.map((b) => by[b].max));
   tbody.replaceChildren(...boros.map((name) => {
     const b = by[name];
     const tr = el("tr", {},
-      el("td", { text: `${areaCode(name)} `, title: name }, el("span", { class: "slip-n", text: `(${b.n})`, style: "color:var(--dim)" })),
+      el("td", { title: name }, name, el("span", { class: "area-n", text: `${b.n}` })),
       el("td", { class: `num${b.min === allMin ? " lo" : ""}`, text: num(b.min) }),
       el("td", { class: `num${b.max === allMax ? " hi" : ""}`, text: num(b.max) }),
       el("td", { class: "num", text: num(b.max - b.min) }));
@@ -617,33 +702,61 @@ function renderChanges() {
   const box = $("#changes");
   const prev = data.meta.previous_run_date;
   if (!prev) {
-    box.replaceChildren(el("p", { class: "empty" },
-      el("strong", { text: "First week on the job." }), "Ask us again next week."));
+    box.replaceChildren(el("p", { class: "empty", text: "This is the first week of prices for this city, so there's nothing to compare with yet." }));
     return;
   }
   const shownStores = new Set(data.stores.filter(opMatch).map((s) => s.store_code));
   let rows = data.changes.filter((c) => (!state.borough || c.borough === state.borough) && shownStores.has(c.store_code));
   if (state.measure !== BASKET) rows = rows.filter((c) => c.item_id === state.measure);
   if (!rows.length) {
-    box.replaceChildren(el("p", { class: "empty" },
-      el("strong", { text: "Nothing moved." }), `No price changes since ${prev}${state.measure !== BASKET ? " for this item" : ""}.`));
+    box.replaceChildren(el("p", { class: "empty",
+      text: `No price changes${state.measure !== BASKET ? " for this item" : ""}${state.borough ? ` in ${state.borough}` : ""} between ${longDate(prev)} and ${longDate(data.meta.run_date)}.` }));
     return;
   }
-  const shown = rows.slice(0, 50);
-  const tbody = el("tbody");
-  for (const c of shown) {
-    const up = c.change > 0;
-    tbody.append(el("tr", {},
-      el("td", { class: "item" }, clean(c.item_name), el("span", { class: "sub", text: `${c.street}, ${areaCode(c.borough)}` })),
-      el("td", { class: "num", text: num(c.old_price) }),
-      el("td", { class: `num ${up ? "up" : "down"}`, text: `${up ? "▲" : "▼"} ${num(c.new_price)}` })));
+  // One row per menu item; open it for the stores. Items that changed at the most stores first.
+  const groups = new Map();
+  for (const c of rows) {
+    const g = groups.get(c.item_id) ?? { name: clean(c.item_name), rows: [] };
+    g.rows.push(c);
+    groups.set(c.item_id, g);
   }
-  box.replaceChildren(
-    el("p", { class: "slip-sub", text: `${rows.length} change(s) since ${prev}${rows.length > shown.length ? `; biggest ${shown.length} shown` : ""}.` }),
-    el("table", { class: "slip" },
-      el("thead", {}, el("tr", {}, el("th", { text: "Item" }), el("th", { class: "num", text: "Was" }), el("th", { class: "num", text: "Now" }))),
-      tbody));
+  const list = [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name));
+  const signed = (v) => `${v > 0 ? "+" : "−"}${fmt(Math.abs(v))}`;
+  const GROUPS_SHOWN = 10;
+  const shown = state.changesAll ? list : list.slice(0, GROUPS_SHOWN);
+  const items = shown.map((g) => {
+    const ch = g.rows.map((c) => c.change);
+    const lo = Math.min(...ch), hi = Math.max(...ch);
+    const ups = ch.filter((v) => v > 0).length;
+    const dir = ups === ch.length ? "up" : ups === 0 ? "down" : "";
+    const range = lo === hi ? signed(lo) : `${signed(lo)} to ${signed(hi)}`;
+    const sortedRows = [...g.rows].sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.street.localeCompare(b.street));
+    return el("details", { class: "change-group" },
+      el("summary", {},
+        el("span", { class: "cg-name" }, g.name,
+          el("span", { class: "cg-n", text: `${plural(g.rows.length, "store")}${dir === "" ? `, ${ups} up and ${ch.length - ups} down` : ""}` })),
+        el("span", { class: `cg-d ${dir}`, text: range })),
+      el("table", { class: "slip" },
+        el("thead", {}, el("tr", {}, el("th", { text: "Store" }), el("th", { class: "num", text: "Was" }), el("th", { class: "num", text: "Now" }))),
+        el("tbody", {}, ...sortedRows.map((c) => el("tr", {},
+          el("td", {}, el("a", { href: storeHref(c), text: c.street }), ` `, el("span", { class: "area-n", text: areaCode(c.borough) })),
+          el("td", { class: "num", text: num(c.old_price) }),
+          el("td", { class: `num ${c.change > 0 ? "up" : "down"}`, text: num(c.new_price) }))))));
+  });
+  const meta = el("p", { class: "change-meta" },
+    el("b", { text: plural(rows.length, "price change") }), ` across ${plural(list.length, "item")}, `,
+    `prices checked ${longDate(data.meta.run_date)} compared with ${longDate(prev)}.`);
+  const nodes = [meta, el("div", { class: "changes-list" }, ...items)];
+  if (list.length > GROUPS_SHOWN) {
+    const btn = el("button", { type: "button", class: "change-more",
+      text: state.changesAll ? `Show the top ${GROUPS_SHOWN} only` : `Show all ${list.length} items` });
+    btn.addEventListener("click", () => { state.changesAll = !state.changesAll; renderChanges(); });
+    nodes.push(btn);
+  }
+  box.replaceChildren(...nodes);
 }
+
+const longDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 
 // ---------- operators chart ----------
 
@@ -660,8 +773,9 @@ function renderOperators() {
 
   const total = groups.reduce((n, g) => n + g.stores_with_basket, 0);
   $("#ops-sub").textContent =
-    `Average basket per operator group, ${total} stores with a full basket. The dot is the average; ` +
-    "the line runs from the group's cheapest store to its priciest. Hollow dot = unconfirmed. Click a row to filter.";
+    `Average basket total for each company that runs stores here (${total} stores with a basket total). ` +
+    "The dot is the average; the line runs from the group's cheapest store to its priciest. A hollow dot means " +
+    "at least one of its stores is unconfirmed. Select a row to show only that group's stores.";
 
   const own = Object.fromEntries((data.operators || [])
     .filter((r) => r.dimension === "ownership_type").map((r) => [r.name, r]));
@@ -749,12 +863,22 @@ function selectStore(code, from) {
     m.openTooltip();
   }
   if (from === "map") {
-    const tr = document.querySelector(`#store-table tbody tr[data-code="${CSS.escape(code)}"]`);
-    if (tr) {
+    const find = () => document.querySelector(`#store-table tbody tr[data-code="${CSS.escape(code)}"]`);
+    // On small screens the row may be past the first 20: show the whole list first.
+    if (!find() && !state.listAll) { state.listAll = true; render(); }
+    const tr = find();
+    // Big screens scroll inside the list; small screens leave the page where it is (the
+    // tooltip on the map already names the store).
+    if (tr && !narrow.matches) {
       const box = tr.closest(".list-scroll");
       box.scrollTo({ top: tr.offsetTop - box.clientHeight / 2, behavior: reduceMotion.matches ? "auto" : "smooth" });
     }
   }
+}
+
+function wireList() {
+  $("#list-more").addEventListener("click", () => { state.listAll = true; render(); });
+  narrow.addEventListener("change", () => render());
 }
 
 function wireSorting() {
@@ -815,10 +939,10 @@ async function main() {
     data = { meta, stores, items, prices, changes, operators, priceIndex: {},
       itemsById: Object.fromEntries(items.map((i) => [i.item_id, i])) };
   } catch (e) {
-    $("#h-lo").textContent = "86'd.";
+    $("#h-lo").textContent = "No prices.";
     $("#h-lo-where").textContent = "";
     $("#h-hi").textContent = "";
-    $("#quip").textContent = `Couldn't load the menu: ${e.message}`;
+    $("#quip").textContent = `Couldn't load this week's prices (${e.message}). Try reloading.`;
     return;
   }
   const name = data.meta.city?.name ?? "";
@@ -826,9 +950,9 @@ async function main() {
   $("#brand-city").textContent = cityShort();
   for (const h of document.querySelectorAll(".area-head")) h.textContent = city.tableHead;
   const run = new Date(`${data.meta.run_date}T12:00:00`);
-  $("#run-info").textContent =
-    `Wk of ${run.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ` +
-    `${data.meta.store_count} stores · ${data.meta.item_count} items`;
+  $("#run-info").replaceChildren(
+    "Prices checked ", el("time", { datetime: data.meta.run_date, text: run.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) }),
+    ` · ${data.meta.store_count} stores · ${data.meta.item_count} items`);
   // The homepage HTML already answers for the first city; say the same for any other.
   const ranked = data.stores.filter((s) => s.basket_total != null).sort((a, b) => a.basket_total - b.basket_total);
   if (chosenIsDefault === false && ranked.length) {
@@ -839,6 +963,7 @@ async function main() {
   }
   renderControls();
   wireSorting();
+  wireList();
   render(true);
   lazyMap();
 }
