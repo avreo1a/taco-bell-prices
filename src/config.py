@@ -47,6 +47,7 @@ class QualityConfig:
     min_price_exclusive: Decimal
     max_price: Decimal
     item_count_tolerance: float
+    max_changed_fraction: float
     free_item_ids: frozenset[str] = frozenset()
 
 
@@ -122,6 +123,7 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
         min_price_exclusive=Decimal(str(q["min_price_exclusive"])),
         max_price=Decimal(str(q["max_price"])),
         item_count_tolerance=float(q["item_count_tolerance"]),
+        max_changed_fraction=float(q["max_changed_fraction"]),
         free_item_ids=frozenset(str(i) for i in q.get("free_item_ids") or []),
     )
 
