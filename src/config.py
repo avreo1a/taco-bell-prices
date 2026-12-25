@@ -28,6 +28,7 @@ class City:
     short: str       # "NYC"
     area: str        # what the stores CSV's `borough` column means here: "Borough", "County"
     paths: Paths
+    state: str = ""  # two-letter state, for addresses on the website: "NY"
 
 
 @dataclass(frozen=True)
@@ -65,12 +66,29 @@ class BasketItem:
 
 
 @dataclass(frozen=True)
+class SiteConfig:
+    base_url: str               # always ends in "/": https://example.com/ or https://x.github.io/repo/
+    goatcounter: str = ""       # GoatCounter count URL; "" = no analytics
+    max_item_pages: int = 25
+    min_item_coverage: float = 0.90
+    min_area_stores: int = 3
+
+
+def normalize_base_url(url: str) -> str:
+    url = url.strip()
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"site.base_url must start with https:// or http://: {url!r}")
+    return url.rstrip("/") + "/"
+
+
+@dataclass(frozen=True)
 class Config:
     cities: tuple[City, ...]
     scrape: ScrapeConfig
     quality: QualityConfig
     basket: tuple[BasketItem, ...]
     export_root: Path  # docs/data; each city writes to a subfolder, plus cities.json here
+    site: SiteConfig | None = None
 
     def city(self, city_id: str) -> City:
         for c in self.cities:
@@ -96,6 +114,7 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
                 export_dir=export_root / c["id"],
                 operators_csv=root / c["operators_csv"] if c.get("operators_csv") else None,
             ),
+            state=c.get("state", ""),
         )
         for c in raw["cities"]
     )
@@ -140,5 +159,15 @@ def load_config(path: Path = DEFAULT_CONFIG, root: Path = REPO_ROOT) -> Config:
     if len(set(every_id)) != len(every_id):
         raise ValueError("basket has a duplicate item_id (including alternates)")
 
+    site = None
+    if s := raw.get("site"):
+        site = SiteConfig(
+            base_url=normalize_base_url(s["base_url"]),
+            goatcounter=s.get("goatcounter") or "",
+            max_item_pages=int(s.get("max_item_pages", 25)),
+            min_item_coverage=float(s.get("min_item_coverage", 0.90)),
+            min_area_stores=int(s.get("min_area_stores", 3)),
+        )
+
     return Config(cities=cities, scrape=scrape, quality=quality, basket=basket,
-                  export_root=export_root)
+                  export_root=export_root, site=site)

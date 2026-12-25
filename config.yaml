@@ -7,6 +7,7 @@ cities:
   - id: nyc
     name: New York City
     short: NYC
+    state: NY
     area: Borough
     stores_csv: data/stores/nyc_stores.csv
     # Who runs each store (scripts/build_operators.py, from the FDD + NY SLA data). Optional.
@@ -14,33 +15,49 @@ cities:
   - id: atlanta
     name: Atlanta
     short: ATL
+    state: GA
     area: County        # 5 core counties + 1 Buford store in Hall (scripts/build_stores.py)
     stores_csv: data/stores/atlanta_stores.csv
   - id: seattle
     name: Seattle
     short: SEA
+    state: WA
     area: County        # King, Snohomish, Pierce (Seattle-Tacoma-Bellevue core)
     stores_csv: data/stores/seattle_stores.csv
   - id: chicago
     name: Chicago
     short: CHI
+    state: IL
     area: County        # Cook + the five collar counties: DuPage, Kane, Lake, McHenry, Will
     stores_csv: data/stores/chicago_stores.csv
   - id: boston
     name: Boston
     short: BOS
+    state: MA
     area: County        # Suffolk, Middlesex, Norfolk, Essex
     stores_csv: data/stores/boston_stores.csv
   - id: la
     name: Los Angeles
     short: LA
+    state: CA
     area: County        # Los Angeles + Orange (the LA-Long Beach-Anaheim metro)
     stores_csv: data/stores/la_stores.csv
   - id: austin
     name: Austin
     short: ATX
+    state: TX
     area: County        # Travis, Williamson, Hays (Austin-Round Rock core)
     stores_csv: data/stores/austin_stores.csv
+
+# The public website (built by src/build_site.py into _site/, deployed by .github/workflows/pages.yml).
+site:
+  # The one place the site's address lives: canonical URLs, the sitemap, share images and
+  # JSON-LD are all built from it. Change it here if the site moves to its own domain.
+  base_url: https://avreo1a.github.io/taco-bell-prices/
+  goatcounter: https://crunchwrap.goatcounter.com/count
+  max_item_pages: 25          # per city: the basket items, then the most widely sold items
+  min_item_coverage: 0.90     # an item page needs the item at this share of the city's stores
+  min_area_stores: 3          # an area page needs this many stores with a basket total
 
 paths:
   raw_dir: data/raw            # bronze: data/raw/YYYY-MM-DD/{store_code}.json.gz (not in git)

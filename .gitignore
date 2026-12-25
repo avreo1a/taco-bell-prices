@@ -8,3 +8,6 @@ data/warehouse*.duckdb.wal
 
 # FDD PDFs list owners' personal names and phones: never commit them (only the extracted CSV).
 data/reference/*.pdf
+
+# Built website (src/build_site.py); deployed by Actions, not committed
+_site/

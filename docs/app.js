@@ -84,8 +84,16 @@ const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "
 // Map dot ramp: hot magenta (cheap) -> electric purple (pricey).
 const RAMP_LO = [255, 45, 149], RAMP_HI = [130, 80, 255];
 
-const state = { city: "", measure: BASKET, borough: "", operator: "", sortKey: "rank", sortDir: 1, active: null };
+const state = { city: "", measure: BASKET, borough: "", operator: "", search: "", sortKey: "rank", sortDir: 1, active: null };
 let data, map, markers = {}, city = FALLBACK_CITY;
+
+// Leaflet is only fetched once the map scrolls near the screen (lazyMap below).
+const LEAFLET = {
+  css: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
+  cssHash: "sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==",
+  js: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
+  jsHash: "sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==",
+};
 
 // ---------- helpers ----------
 
@@ -99,6 +107,15 @@ function el(tag, attrs = {}, ...children) {
   for (const c of children) if (c != null) node.append(c);
   return node;
 }
+
+/** A GoatCounter event (no-op if GoatCounter didn't load, e.g. blocked). */
+function track(path, title) {
+  const gc = window.goatcounter;
+  if (gc && typeof gc.count === "function") gc.count({ path, title: title ?? path, event: true });
+}
+
+/** The generated page for a store (built by src/build_site.py). */
+const storeHref = (s) => `${state.city}/store/${encodeURIComponent(s.store_code)}/`;
 
 const clean = (name) => name.replace(/[®™©]/g, "").replace(/\s+/g, " ").trim();
 const hood = (s) => city.hood(s);
@@ -278,7 +295,7 @@ function receipt(box, s, kind, scope) {
     ? `Cheapest in ${scope}. Tell no one.`
     : `Priciest in ${scope}. Sorry.`;
   box.replaceChildren(
-    el("div", { class: "r-center r-bold", text: `Store #${s.store_code}` }),
+    el("div", { class: "r-center r-bold" }, el("a", { href: storeHref(s), text: `Store #${s.store_code}` })),
     el("div", { class: "r-center", text: s.street.toUpperCase() }),
     el("div", { class: "r-center r-dim", text: `${(hood(s) ?? s.city ?? s.borough).toUpperCase()}, ${city.state} ${s.zip}` }),
     el("div", { class: "r-center r-dim", text: `${date.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
@@ -312,7 +329,19 @@ function renderControls() {
     }
     select.append(group);
   }
-  select.addEventListener("change", () => { state.measure = select.value; render(); });
+  select.addEventListener("change", () => {
+    state.measure = select.value;
+    track("item-filter", `Item filter: ${measureLabel()}`);
+    render();
+  });
+
+  const search = $("#store-search");
+  let lastTracked = "";
+  search.addEventListener("input", () => { state.search = search.value; render(); });
+  search.addEventListener("change", () => {
+    const q = search.value.trim();
+    if (q && q !== lastTracked) { lastTracked = q; track("store-search", "Store search"); }
+  });
 
   if (hasOperators()) renderOperatorSelect();
 
@@ -367,6 +396,34 @@ function renderNote(rows) {
 
 // ---------- map ----------
 
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  document.head.append(el("link", { rel: "stylesheet", href: LEAFLET.css, integrity: LEAFLET.cssHash,
+    crossorigin: "anonymous", referrerpolicy: "no-referrer" }));
+  return new Promise((resolve, reject) => {
+    const s = el("script", { src: LEAFLET.js, integrity: LEAFLET.jsHash, crossorigin: "anonymous", referrerpolicy: "no-referrer" });
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("the map library didn't load"));
+    document.head.append(s);
+  });
+}
+
+/** Start the map when it comes within 300px of the screen; the rest of the page doesn't wait for it. */
+function lazyMap() {
+  const box = $("#map");
+  const start = () => loadLeaflet().then(() => {
+    box.replaceChildren();
+    initMap();
+    const rows = currentRows();
+    renderMap(rows, scaleFor(rows), true);
+  }).catch((e) => { box.replaceChildren(el("p", { class: "map-wait", text: `Couldn't load the map: ${e.message}` })); });
+  if (!("IntersectionObserver" in window)) { start(); return; }
+  const io = new IntersectionObserver((entries) => {
+    if (entries.some((en) => en.isIntersecting)) { io.disconnect(); start(); }
+  }, { rootMargin: "300px" });
+  io.observe(box);
+}
+
 function initMap() {
   map = L.map("map", { renderer: L.canvas({ tolerance: 6 }), scrollWheelZoom: true, zoomControl: true })
     .setView(city.center, city.zoom);
@@ -388,6 +445,7 @@ function tooltipFor(r) {
 }
 
 function renderMap(rows, scale, refit) {
+  if (!map) return;   // not loaded yet: lazyMap draws it when it arrives
   for (const m of Object.values(markers)) m.remove();
   markers = {};
   // missing first, then priciest (biggest) -> cheapest so small cheap dots stay clickable on top
@@ -397,7 +455,7 @@ function renderMap(rows, scale, refit) {
       ? { radius: 4, weight: 1.5, color: "#57525e", fill: false }
       : { radius: scale.radius(r.value), weight: 1, color: "#0b0a0d", fillColor: scale.color(r.value), fillOpacity: 0.92 });
     m.bindTooltip(tooltipFor(r), { className: "tip", direction: "top", offset: [0, -6] });
-    m.on("click", () => selectStore(r.store_code, "map"));
+    m.on("click", () => { track("map-click", "Map click"); selectStore(r.store_code, "map"); });
     m.addTo(map);
     markers[r.store_code] = m;
   }
@@ -449,22 +507,30 @@ function renderTable(rows, scale) {
   for (const th of document.querySelectorAll("#store-table th")) {
     th.setAttribute("aria-sort", th.dataset.key === state.sortKey ? (state.sortDir > 0 ? "ascending" : "descending") : "none");
   }
-  $("#store-table tbody").replaceChildren(...sortRows(rows).map((r) => {
+  const q = state.search.trim().toLowerCase();
+  const matches = (r) => [r.street, r.city, r.zip, r.borough, areaCode(r.borough), hood(r)]
+    .filter(Boolean).join(" ").toLowerCase().includes(q);
+  const shown = q ? rows.filter(matches) : rows;
+  $("#store-table tbody").replaceChildren(...sortRows(shown).map((r) => {
     const price = el("td", { class: "num" });
     if (r.value == null) price.append(el("span", { class: "na", text: state.measure === BASKET ? "incompl." : "not sold" }));
     else price.append(el("span", { class: "pip", style: `background:${scale.color(r.value)}`, "aria-hidden": "true" }), num(r.value));
     const tr = el("tr", { "data-code": r.store_code, tabindex: "0" },
       el("td", { class: "num", text: r.rank == null ? "—" : String(r.rank).padStart(2, "0") }),
-      el("td", { class: "street" }, r.street, el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() }),
+      el("td", { class: "street" }, el("a", { href: storeHref(r), text: r.street }), el("span", { class: "sub", text: `${hood(r) ?? ""} ${r.zip}`.trim() }),
         operatorText(r) ? el("span", { class: "sub op", text: operatorText(r) }) : null),
       el("td", { text: areaCode(r.borough), title: r.borough }),
       price);
     if (r.store_code === state.active) tr.classList.add("active");
-    tr.addEventListener("click", () => selectStore(r.store_code, "table"));
+    tr.addEventListener("click", (e) => { if (!e.target.closest("a")) selectStore(r.store_code, "table"); });
     tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectStore(r.store_code, "table"); } });
     return tr;
   }));
   const missing = rows.length - have;
+  if (q) {
+    $("#list-foot").textContent = shown.length ? `${shown.length} of ${rows.length} stores match "${state.search.trim()}"` : `No store matches "${state.search.trim()}"`;
+    return;
+  }
   $("#list-foot").textContent = missing
     ? `${missing} store(s) ${state.measure === BASKET ? "missing a basket item" : "don't sell it"} · listed last`
     : "Every store accounted for";
@@ -631,7 +697,7 @@ function renderOperators() {
 function selectStore(code, from) {
   state.active = code;
   for (const tr of document.querySelectorAll("#store-table tbody tr")) tr.classList.toggle("active", tr.dataset.code === code);
-  const m = markers[code];
+  const m = map ? markers[code] : null;
   if (m) {
     if (from === "table") map.setView(m.getLatLng(), Math.max(map.getZoom(), 14));
     m.openTooltip();
@@ -686,11 +752,14 @@ function renderCityTabs(cities) {
   }));
 }
 
+let chosenIsDefault = true;
+
 async function main() {
   try {
     const cities = await getJSON("cities");
     if (!cities.length) throw new Error("no cities have data yet");
     const chosen = chooseCity(cities);
+    chosenIsDefault = chosen.id === cities[0].id;
     state.city = chosen.id;
     city = CITIES[chosen.id] ?? FALLBACK_CITY;
     renderCityTabs(cities);
@@ -714,10 +783,18 @@ async function main() {
   $("#run-info").textContent =
     `Wk of ${run.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · ` +
     `${data.meta.store_count} stores · ${data.meta.item_count} items`;
+  // The homepage HTML already answers for the first city; say the same for any other.
+  const ranked = data.stores.filter((s) => s.basket_total != null).sort((a, b) => a.basket_total - b.basket_total);
+  if (chosenIsDefault === false && ranked.length) {
+    const lo = ranked[0], hi = ranked[ranked.length - 1];
+    $("#answer").textContent =
+      `The cheapest Taco Bell in ${name} is ${lo.street}, where the basket costs ${fmt(lo.basket_total)}; ` +
+      `the priciest is ${hi.street} at ${fmt(hi.basket_total)}.`;
+  }
   renderControls();
   wireSorting();
-  initMap();
   render(true);
+  lazyMap();
 }
 
 main();
