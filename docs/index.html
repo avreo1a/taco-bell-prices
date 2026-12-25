@@ -5,19 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- seo:head (filled in by src/build_site.py) -->
   <title>Taco Bell Prices</title>
-  <meta name="description" content="Weekly menu prices at every Taco Bell in New York City, Atlanta, Seattle, Chicago, Boston, Los Angeles, and Austin. Same Crunchwrap, different neighborhood, different price.">
+  <meta name="description" content="Weekly menu prices at every Taco Bell in New York City, Atlanta, Seattle, Chicago, Boston, Los Angeles, and Austin.">
   <!-- /seo:head -->
   <meta name="theme-color" content="#0b0a0d">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=IBM+Plex+Mono:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a class="skip" href="#compare">Skip to the price comparison</a>
   <header class="wrap masthead">
     <span class="brand"><span id="brand-city">NYC</span> Taco Bell Prices</span>
     <nav class="city-tabs" id="city-tabs" aria-label="City"><!-- seo:tabs --><!-- /seo:tabs --></nav>
-    <span class="leader" aria-hidden="true"></span>
     <span id="run-info" class="run-info"></span>
   </header>
 
@@ -33,49 +33,57 @@
         <span class="line"><span class="price pricey" id="h-hi">$0.00</span> <span id="h-hi-where">&nbsp;</span></span>
         <!-- /seo:headline -->
       </p>
-      <p id="quip" class="quip">Warming up the fryer…</p>
-      <p class="actions"><button type="button" class="btn" id="share-btn" data-share="">Share this page</button></p>
+      <p class="quip"><span id="quip"></span> <button type="button" class="link-btn" id="share-btn" data-share="">Share</button></p>
       <p id="status" class="sr-only" aria-live="polite"></p>
 
+      <!-- Two tilted receipts on wider screens; one side-by-side receipt on phones. -->
       <div class="receipts">
-        <article class="receipt-wrap left" aria-label="Cheapest store receipt">
+        <article class="receipt-wrap left" aria-label="Cheapest store, itemized">
           <div class="paper torn" id="r-lo"></div>
         </article>
-        <article class="receipt-wrap right" aria-label="Priciest store receipt">
+        <article class="receipt-wrap right" aria-label="Priciest store, itemized">
           <div class="paper torn" id="r-hi"></div>
         </article>
       </div>
+      <article class="receipt-wrap receipt-compare" aria-label="Cheapest and priciest store, itemized">
+        <div class="paper torn" id="r-both"></div>
+      </article>
     </section>
 
-    <section class="wrap speaker" aria-label="Choose an item and an area">
-      <div class="speaker-box">
-        <span class="speaker-label">Order something else</span>
-        <label class="item-pick">
-          <span class="sr-only">Item</span>
-          <select id="measure"></select>
-        </label>
-        <div class="boro-tabs" role="group" aria-label="Area" id="boro-tabs"></div>
-        <label class="item-pick store-search">
-          <span class="sr-only">Find a store</span>
-          <input type="search" id="store-search" placeholder="Find a store: street, ZIP, area" autocomplete="off">
-        </label>
-        <label class="item-pick op-pick" id="op-pick" hidden>
-          <span class="sr-only">Operator</span>
+    <section class="wrap compare" id="compare" aria-labelledby="compare-title">
+      <h2 class="section-title" id="compare-title">Compare prices</h2>
+      <div class="controls">
+        <div class="field combo" id="item-combo">
+          <label class="field-label" for="item-input">Item</label>
+          <input id="item-input" type="text" role="combobox" aria-expanded="false" aria-controls="item-list"
+                 aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search the menu">
+          <ul id="item-list" role="listbox" aria-label="Menu items" hidden></ul>
+        </div>
+        <div class="field">
+          <span class="field-label" id="area-label">Borough</span>
+          <div class="boro-tabs" role="group" aria-labelledby="area-label" id="boro-tabs"></div>
+        </div>
+        <div class="field store-search">
+          <label class="field-label" for="store-search">Find a store</label>
+          <input type="search" id="store-search" placeholder="Street, ZIP or neighborhood" autocomplete="off">
+        </div>
+        <div class="field op-pick" id="op-pick" hidden>
+          <label class="field-label" for="operator">Operator</label>
           <select id="operator"></select>
-        </label>
+        </div>
       </div>
-      <p id="basket-note" class="note"></p>
+      <p id="basket-note" class="basket-note"></p>
     </section>
 
-    <section class="wrap atlas" aria-label="Map and full price list">
+    <section class="wrap atlas" aria-label="Map and ranked list of stores">
       <div class="map-col">
-        <div id="map" role="region" aria-label="Map of stores, dots sized and colored by price"><p class="map-wait">The map loads when you scroll to it.</p></div>
+        <div id="map" role="region" aria-label="Map of stores, colored by price"><p class="map-wait">The map loads when you scroll to it.</p></div>
         <div id="legend" class="legend"></div>
       </div>
       <div class="receipt-wrap list-wrap">
         <div class="paper torn list-paper">
           <div class="list-head">
-            <div class="r-center r-bold">Itemized</div>
+            <div class="r-center r-bold">Every store, ranked</div>
             <div class="r-center" id="list-title"></div>
           </div>
           <div class="list-scroll" tabindex="0" aria-label="All stores, scrollable">
@@ -91,31 +99,30 @@
               <tbody></tbody>
             </table>
           </div>
+          <button type="button" class="list-more" id="list-more" hidden></button>
           <div class="list-foot" id="list-foot"></div>
         </div>
       </div>
     </section>
 
-    <!-- seo:cities --><!-- /seo:cities -->
-
     <section class="wrap fine-print">
-      <div>
-        <h2 class="slip-title"><span>Daily summary</span><span class="leader" aria-hidden="true"></span></h2>
-        <p class="slip-sub" id="spread-title"></p>
+      <div class="fine-col">
+        <h2 class="section-title" id="spread-heading">Prices by borough</h2>
+        <p class="section-sub" id="spread-title"></p>
         <table id="spread-table" class="slip">
-          <thead><tr><th class="area-head">Boro</th><th class="num">Low</th><th class="num">High</th><th class="num">Spread</th></tr></thead>
+          <thead><tr><th class="area-head">Boro</th><th class="num">Cheapest</th><th class="num">Priciest</th><th class="num">Gap</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <div>
-        <h2 class="slip-title"><span>Changed since last week</span><span class="leader" aria-hidden="true"></span></h2>
+      <div class="fine-col">
+        <h2 class="section-title">Recent price changes</h2>
         <div id="changes"></div>
       </div>
     </section>
 
     <section class="wrap operators" id="operators" aria-labelledby="ops-title" hidden>
-      <h2 class="slip-title" id="ops-title"><span>Which operators charge the most?</span><span class="leader" aria-hidden="true"></span></h2>
-      <p class="slip-sub" id="ops-sub"></p>
+      <h2 class="section-title" id="ops-title">Prices by operator</h2>
+      <p class="section-sub" id="ops-sub"></p>
       <p class="ops-own" id="ops-own"></p>
       <div class="ops-chart" id="ops-chart"></div>
       <div class="ops-tip" id="ops-tip" role="tooltip" hidden></div>
@@ -126,13 +133,14 @@
           <tbody></tbody>
         </table>
       </details>
-      <p class="ops-note">Who runs each store comes from Taco Bell's 2026 Franchise Disclosure Document (its list of franchised units) and NY State Liquor Authority licenses. Company names only. <strong>Unconfirmed</strong> means the store isn't in the FDD's franchise list, so it may be company-owned, or matched only loosely by address.</p>
+      <p class="ops-note">Who runs each store comes from Taco Bell's 2026 Franchise Disclosure Document (its list of franchised units) and New York State Liquor Authority licenses. Company names only. <em>Unconfirmed</em> means the store isn't on the franchise list, so it may be company-owned, or it matched only loosely by address. <a href="methodology/">How ownership is matched</a></p>
     </section>
+
+    <!-- seo:cities --><!-- /seo:cities -->
   </main>
 
   <!-- seo:footer -->
   <footer class="wrap colophon">
-    <p class="come-again"><span class="leader" aria-hidden="true"></span><span>Thank you · Come again</span><span class="leader" aria-hidden="true"></span></p>
     <p>Regular menu prices from tacobell.com's public menu data, one request per store per week.
       Happier Hour discounts excluded.</p>
     <p class="disclaimer"><strong>Unofficial. Not affiliated with Taco Bell.</strong></p>
