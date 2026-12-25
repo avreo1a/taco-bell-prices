@@ -81,16 +81,10 @@ const CITIES = {
 };
 const FALLBACK_CITY = { state: "", center: [39.5, -98.35], zoom: 4, tableHead: "Area", areas: {}, hood: () => null };
 
-// Map colors: five price bands (fifths of the stores, cheapest first). The two ends keep the
-// site's pink and purple; the middle band is the paper color so it reads on the dark map, and
-// neighbouring bands differ in lightness as well as hue.
-const BANDS = ["#ff2d95", "#ff9ccd", "#ece8e1", "#c6adff", "#8a5cff"];
-const MISSING_RING = "#8c8696";
-const LIST_STEP = 20;      // rows shown at a time on small screens
+// Map dot ramp: hot magenta (cheap) -> electric purple (pricey).
+const RAMP_LO = [255, 45, 149], RAMP_HI = [130, 80, 255];
 
-const state = { city: "", measure: BASKET, borough: "", operator: "", search: "", sortKey: "rank", sortDir: 1,
-  active: null, listAll: false, changesAll: false };
-const narrow = matchMedia("(max-width: 860px)");
+const state = { city: "", measure: BASKET, borough: "", operator: "", search: "", sortKey: "rank", sortDir: 1, active: null };
 let data, map, markers = {}, city = FALLBACK_CITY;
 
 // Leaflet is only fetched once the map scrolls near the screen (lazyMap below).
@@ -226,31 +220,16 @@ function currentRows() {
   return rows;
 }
 
-/** Price bands for the map, legend and list dots. Up to five bands, each a fifth of the priced
- *  stores; band edges are real prices, and stores with the same price always share a band. */
 function scaleFor(rows) {
-  const vals = rows.map((r) => r.value).filter((v) => v != null).sort((a, b) => a - b);
-  const min = vals[0], max = vals[vals.length - 1];
-  const distinct = [...new Set(vals)];
-  // Upper edge of each band: the price at each fifth of the sorted list.
-  let uppers;
-  if (distinct.length <= BANDS.length) uppers = distinct;
-  else {
-    uppers = [];
-    for (let i = 1; i <= BANDS.length; i++) {
-      const v = vals[Math.min(vals.length - 1, Math.ceil((i * vals.length) / BANDS.length) - 1)];
-      if (!uppers.length || v > uppers[uppers.length - 1]) uppers.push(v);
-    }
-  }
-  // Spread the colors over however many bands there are, keeping both ends.
-  const colors = uppers.length === 1 ? [BANDS[2]]
-    : uppers.map((_, i) => BANDS[Math.round((i * (BANDS.length - 1)) / (uppers.length - 1))]);
-  const band = (v) => { const i = uppers.findIndex((u) => v <= u); return i < 0 ? uppers.length - 1 : i; };
-  const bands = uppers.map((u, i) => {
-    const lower = i === 0 ? min : vals.find((v) => v > uppers[i - 1]);
-    return { lo: lower, hi: u, color: colors[i], n: vals.filter((v) => v >= lower && v <= u).length };
-  });
-  return { min, max, count: vals.length, bands, color: (v) => colors[band(v)] };
+  const vals = rows.map((r) => r.value).filter((v) => v != null);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const t = (v) => (max === min ? 0.5 : (v - min) / (max - min));
+  const color = (v) => {
+    const k = t(v);
+    return `rgb(${RAMP_LO.map((a, i) => Math.round(a + (RAMP_HI[i] - a) * k)).join(",")})`;
+  };
+  const radius = (v) => 4 + 7 * t(v);
+  return { min, max, count: vals.length, color, radius };
 }
 
 // ---------- menu board ----------
@@ -260,10 +239,10 @@ function renderBoard(rows) {
   const scope = [state.borough || cityShort(), opLabel()].filter(Boolean).join(" · ");
   if (!priced.length) {
     countTo($("#h-lo"), null); countTo($("#h-hi"), null);
-    $("#h-lo-where").textContent = state.borough ? `Not sold in ${state.borough}.` : "Not sold here.";
-    $("#h-hi-where").textContent = "";
-    $("#quip").textContent = `No store ${state.borough ? `in ${state.borough} ` : ""}sells this. Try another item or ${areaWord()}.`;
-    for (const id of ["#r-lo", "#r-hi", "#r-both"]) $(id).replaceChildren();
+    $("#h-lo-where").textContent = "nowhere.";
+    $("#h-hi-where").textContent = state.borough ? `Not in ${state.borough}.` : "Nobody sells it.";
+    $("#quip").textContent = `Try a different item. Or a different ${areaWord()}. Or a different dream.`;
+    $("#r-lo").replaceChildren(); $("#r-hi").replaceChildren();
     $("#status").textContent = `${measureLabel()}: no prices in ${scope}.`;
     return;
   }
@@ -276,7 +255,7 @@ function renderBoard(rows) {
   let loWhere = where(lo), hiWhere = where(hi);
   if (loWhere === hiWhere && !sameSpot) { loWhere = `on ${lo.street}`; hiWhere = `on ${hi.street}`; }
   $("#h-lo-where").textContent = `${loWhere}.`;
-  $("#h-hi-where").textContent = sameSpot ? "Same store. It's the only one." : `${hiWhere}.`;
+  $("#h-hi-where").textContent = sameSpot ? "Also there. Only store." : `${hiWhere}.`;
 
   $("#quip").replaceChildren(...quip(lo, hi, diff, priced.length));
   $("#status").textContent =
@@ -285,66 +264,41 @@ function renderBoard(rows) {
 
   receipt($("#r-lo"), lo, "cheap", scope);
   receipt($("#r-hi"), hi, "pricey", scope);
-  receiptCompare($("#r-both"), lo, hi);
 }
 
 function quip(lo, hi, diff, n) {
   const d = el("strong", { text: fmt(diff) });
-  if (n === 1) return ["Only one store sells this."];
-  if (diff === 0) return [`Same price at all ${n} stores.`];
+  if (n === 1) return ["One store sells this. No haggling."];
+  if (diff === 0) return [`Same price at all ${n} stores. Enjoy the rare peace.`];
   if (state.measure === BASKET) {
     const extra = data.meta.basket
-      .map((b, i) => basketLine(lo, b, i))
+      .map((b, i) => ({ label: basketLine(lo, b, i).name, p: basketLine(lo, b, i).p }))
       .filter((x) => x.p != null && x.p <= diff)
       .sort((a, b) => b.p - a.p)[0];
     const tail = extra
-      ? ` Enough for another ${extra.name}.`
-      : ` That's ${Math.round((100 * diff) / lo.value)}% more for the same order.`;
-    return [`Same ${data.meta.basket.length} items, `, d, ` apart.${tail}`];
+      ? ` That's a whole extra ${extra.label}.`
+      : ` That's ${Math.round((100 * diff) / lo.value)}% more for the same bag.`;
+    return [`Same ${data.meta.basket.length} items. `, d, ` apart.${tail}`];
   }
-  return [`Same ${measureLabel()}, `, d, ` apart${lo.borough === hi.borough ? `, both in ${lo.borough}` : ""}.`];
-}
-
-/** Lines on a receipt: the basket's five items, or the one chosen item. */
-function receiptLines(s) {
-  return state.measure === BASKET
-    ? data.meta.basket.map((b, i) => basketLine(s, b, i))
-    : [{ name: measureLabel(), p: s.value }];
-}
-
-const shortDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" });
-
-/** Phones: one receipt, cheapest and priciest side by side. Basket items are compared by slot,
- *  so a stand-in drink lines up with the drink it replaces. */
-function receiptCompare(box, lo, hi) {
-  const a = receiptLines(lo), b = receiptLines(hi);
-  const cell = (l, cls) => el("span", { class: `p ${cls}${l.p == null ? " na" : ""}`, text: l.p == null ? "N/A" : num(l.p) });
-  const who = (k, cls, s) => [el("span", { class: `k ${cls}`, text: k }),
-    el("span", { class: "v" }, el("a", { href: storeHref(s), text: s.street }), ` · ${(hood(s) ?? s.city ?? s.borough)}`)];
-  box.replaceChildren(
-    el("div", { class: "r-center r-bold", text: "Same order, two stores" }),
-    el("div", { class: "r-center r-dim", text: `${shortDate(data.meta.run_date)}  ·  ${state.borough || cityShort()}` }),
-    el("hr", { class: "r-rule" }),
-    el("div", { class: "rc-who" }, ...who("LO", "lo", lo), ...(lo.store_code === hi.store_code ? [] : who("HI", "hi", hi))),
-    el("hr", { class: "r-rule" }),
-    el("div", { class: "rc-grid" },
-      el("span", {}), el("span", { class: "h lo", text: "Lo" }), el("span", { class: "h hi", text: "Hi" }),
-      ...a.flatMap((l, i) => [el("span", { class: "n", text: l.name }), cell(l, ""), cell(b[i], "")]),
-      el("span", { class: "n t", text: "Total" }),
-      el("span", { class: "p t lo", text: num(lo.value) }), el("span", { class: "p t hi", text: num(hi.value) })),
-    el("div", { class: "r-foot", text: "Regular menu price · tax not incl." }),
-  );
+  const name = measureLabel();
+  if (lo.borough === hi.borough) return [`Same ${name}. Same ${areaWord()}. Still `, d, " difference."];
+  return [`Same ${name}. Different ${areaWord()}. `, d, " difference."];
 }
 
 function receipt(box, s, kind, scope) {
-  const lines = receiptLines(s);
+  const lines = state.measure === BASKET
+    ? data.meta.basket.map((b, i) => basketLine(s, b, i))
+    : [{ name: measureLabel(), p: s.value }];
+  const date = new Date(`${data.meta.run_date}T12:00:00`);
   const total = el("span", { class: "amt", "data-val": box.querySelector(".r-total .amt")?.dataset.val ?? 0 });
-  const stamp = kind === "cheap" ? `Cheapest in ${scope}` : `Priciest in ${scope}`;
+  const stamp = kind === "cheap"
+    ? `Cheapest in ${scope}. Tell no one.`
+    : `Priciest in ${scope}. Sorry.`;
   box.replaceChildren(
     el("div", { class: "r-center r-bold" }, el("a", { href: storeHref(s), text: `Store #${s.store_code}` })),
     el("div", { class: "r-center", text: s.street.toUpperCase() }),
     el("div", { class: "r-center r-dim", text: `${(hood(s) ?? s.city ?? s.borough).toUpperCase()}, ${city.state} ${s.zip}` }),
-    el("div", { class: "r-center r-dim", text: `${shortDate(data.meta.run_date)}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
+    el("div", { class: "r-center r-dim", text: `${date.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "2-digit" })}  ·  RANK ${s.rank} OF ${data.rankedCount}` }),
     // replaceChildren() would print a null child as "null", so spread an empty list instead
     ...(operatorText(s) ? [el("div", { class: "r-center r-dim",
       text: (s.ownership_type === "franchise" ? `RUN BY ${operatorText(s)}` : operatorText(s)).toUpperCase() })] : []),
